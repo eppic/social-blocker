@@ -1,0 +1,423 @@
+/*
+ * End-to-end test in a real (headless) Firefox with the extension as a temporary add-on.
+ * External sites go through a local proxy that serves a dummy page for every http URL.
+ *
+ *   pnpm install && pnpm test:browser            (takes about 4 minutes)
+ *   FIREFOX=/path/to/firefox pnpm test:browser   (different Firefox)
+ *
+ * Screenshots of the main steps end up in web-ext-artifacts/browser-test/.
+ * Starts with a fresh profile; none of this touches your normal Firefox.
+ */
+import assert from "node:assert/strict";
+import http from "node:http";
+import fs from "node:fs";
+import path from "node:path";
+import puppeteer from "puppeteer-core";
+
+const EXT = path.resolve(import.meta.dirname, "..");
+const SHOTS = path.join(EXT, "web-ext-artifacts", "browser-test");
+const UUID = "e2e00000-0000-4000-8000-000000000001";
+const BASE = `moz-extension://${UUID}/src/`;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const log = (...a) => console.log("•", ...a);
+fs.mkdirSync(SHOTS, { recursive: true });
+
+const proxy = http.createServer((req, res) => {
+  res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+  res.end(`<!doctype html><html><body style="background:#fff"><h1>Dummy ${req.headers.host}${new URL(req.url).pathname}</h1></body></html>`);
+});
+await new Promise((r) => proxy.listen(0, "127.0.0.1", r));
+const PORT = proxy.address().port;
+
+const browser = await puppeteer.launch({
+  browser: "firefox",
+  executablePath: process.env.FIREFOX || "/usr/bin/firefox",
+  headless: true,
+  env: { ...process.env, MOZ_REMOTE_ALLOW_SYSTEM_ACCESS: "1" },
+  defaultViewport: { width: 1100, height: 1000 },
+  extraPrefsFirefox: {
+    "extensions.webextensions.uuids": JSON.stringify({ "social-blocker@eppic.github.io": UUID }),
+    "extensions.webextOptionalPermissionPrompts": false, // grant optional permissions without a dialog
+    "network.proxy.type": 1,
+    "network.proxy.http": "127.0.0.1",
+    "network.proxy.http_port": PORT,
+    "network.proxy.ssl": "127.0.0.1",
+    "network.proxy.ssl_port": PORT,
+    "dom.security.https_only_mode": false,
+    "dom.security.https_first": false,
+    "dom.security.https_first_schemeless": false,
+    "network.stricttransportsecurity.preloadlist": false, // otherwise youtube.com & co. are forced to https
+    "browser.fixup.fallback-to-https": false,
+    "intl.regional_prefs.use_os_locales": false,
+    "intl.locale.requested": "de-DE",
+  },
+});
+
+let failures = 0;
+async function step(name, fn) {
+  try {
+    await fn();
+    console.log(`ok   ${name}`);
+  } catch (err) {
+    failures++;
+    console.log(`FAIL ${name}\n     ${err.stack.split("\n").slice(0, 3).join("\n     ")}`);
+  }
+}
+
+try {
+  const id = await browser.installExtension(EXT);
+  log("Extension installed:", id);
+  const page = await browser.newPage();
+  const shot = (name) => page.screenshot({ path: path.join(SHOTS, `${name}.png`), fullPage: true });
+  const visibleStep = () =>
+    page.evaluate(() => [...document.querySelectorAll(".step")].find((s) => !s.hidden)?.id).catch(() => null);
+  // Only page.evaluate and mouse actions: element handles get lost when switching web <-> extension.
+  const text = (sel) => page.evaluate((s) => document.querySelector(s)?.textContent.trim() ?? null, sel);
+  const prop = (sel, name) => page.evaluate((s, n) => document.querySelector(s)?.[n], sel, name);
+  const click = (sel) => page.evaluate((s) => document.querySelector(s).click(), sel);
+  const clickText = (sel, label) =>
+    page.evaluate((s, l) => [...document.querySelectorAll(s)].find((el) => el.textContent === l).click(), sel, label);
+  const center = (sel) =>
+    page.evaluate((s) => {
+      const el = document.querySelector(s);
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    }, sel);
+  async function waitFor(sel, ms = 6000) {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+      if (await page.evaluate((s) => Boolean(document.querySelector(s)), sel).catch(() => false)) return;
+      await sleep(200);
+    }
+    throw new Error(`${sel} not found on ${await href()}`);
+  }
+  // page.url() stays put on redirects to moz-extension pages → read location.href.
+  const href = () => page.evaluate(() => location.href).catch(() => "");
+  const go = async (url) => {
+    await page.goto(url, { waitUntil: "load", timeout: 3000 }).catch(() => {});
+    await sleep(700);
+  };
+  const state = async () => {
+    if (!(await href()).startsWith(`moz-extension://${UUID}/`)) await go(`${BASE}options.html`);
+    return page.evaluate(() => browser.runtime.sendMessage({ type: "getState" }));
+  };
+
+  /** Click "Yes", move the mouse into the box, click confirmations until done. */
+  async function holdThrough(maxSeconds, { devSkip = false } = {}) {
+    await click("#btn-yes");
+    await sleep(300);
+    const zone = await center("#hold-zone");
+    await page.mouse.move(zone.x, zone.y);
+    if (devSkip) {
+      assert.match(await text("#hold-instructions"), /DEV: Tab/);
+      await sleep(1000);
+      await page.keyboard.press("Tab");
+    }
+    const end = Date.now() + maxSeconds * 1000;
+    let prompts = 0;
+    while (Date.now() < end) {
+      const current = await visibleStep();
+      if (current !== "step-hold") return { step: current, prompts };
+      const prompt = await center(".prompt:not(.is-done)");
+      if (prompt) {
+        await page.mouse.click(prompt.x, prompt.y).catch(() => {});
+        prompts++;
+      }
+      await sleep(250);
+    }
+    throw new Error(`holding not finished: ${await text("#status")}`);
+  }
+
+  async function setNumber(idName, value) {
+    await page.evaluate(
+      (id, v) => {
+        const el = document.getElementById(id);
+        el.value = String(v);
+        el.dispatchEvent(new Event("change", { bubbles: true }));
+      },
+      idName,
+      value
+    );
+    await sleep(300);
+  }
+
+  await step("Blocked site lands on the block page, with daily limit note and 50 s", async () => {
+    await go("http://www.youtube.com/watch?v=abc");
+    assert.ok((await href()).startsWith(`${BASE}blocked.html?site=youtube`), (await href()));
+    assert.equal(await visibleStep(), "step-warning");
+    // Default: Firefox language – the test Firefox is English
+    assert.equal(await text("#question"), "Are you sure you want to watch YouTube?");
+    assert.equal(await text("#gate"), "0 of 3 unlocks used today.");
+    await shot("01-sperrseite-englisch");
+  });
+
+  await step("Switch the language to German in the settings, info tooltip", async () => {
+    await go(`${BASE}options.html`);
+    assert.equal(await text("h1"), "Settings");
+    await page.evaluate(() => {
+      const select = document.getElementById("language");
+      select.value = "de";
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await sleep(500);
+    assert.equal(await text("h1"), "Einstellungen");
+    assert.equal((await page.evaluate(() => browser.runtime.sendMessage({ type: "getState" }))).settings.language, "de");
+    // info next to "Time per confirmation"
+    await page.evaluate(() =>
+      document.querySelector('[data-info="info.promptSeconds"] .info').scrollIntoView({ block: "center" })
+    );
+    await sleep(200);
+    const info = await center('[data-info="info.promptSeconds"] .info');
+    await page.mouse.move(info.x, info.y);
+    await sleep(300);
+    assert.equal(await prop("#tooltip", "hidden"), false);
+    assert.match(await text("#tooltip"), /gelbe Buttons/);
+    await page.screenshot({ path: path.join(SHOTS, "01b-tooltip.png") }); // viewport only, with the tooltip
+    await page.mouse.move(5, 5);
+    await go("http://www.youtube.com/");
+    assert.equal(await text("#question"), "Bist du dir sicher, dass du YouTube schauen willst?");
+    assert.equal(await text("#gate"), "Heute 0 von 3 Freischaltungen genutzt.");
+  });
+
+  await step("Settings: tightening applies right away, loosening stays marked", async () => {
+    await go(`${BASE}options.html`);
+    assert.match(await text("#protect-status"), /Geschützt\. .*\(30 s\)/);
+    assert.equal(await prop("#holdSeconds", "value"), "50");
+    await setNumber("holdSeconds", 60); // tightening works right away
+    assert.equal((await state()).settings.holdSeconds, 60);
+    assert.equal(await prop("#pending-bar", "hidden"), true);
+    await setNumber("holdSeconds", 10);
+    await setNumber("cooldownMinutes", 0);
+    await page.evaluate(() => document.querySelector('#site-list [data-id="youtube"] input').click());
+    await sleep(400);
+    // visibly changed but not saved
+    assert.equal(await prop("#holdSeconds", "value"), "10");
+    assert.equal(await page.evaluate(() => document.getElementById("holdSeconds").classList.contains("changed")), true);
+    assert.equal(await page.evaluate(() => document.querySelector('#site-list [data-id="youtube"] input').checked), false);
+    assert.equal(await page.evaluate(() => document.querySelector('#site-list [data-id="youtube"]').classList.contains("changed")), true);
+    assert.equal(await prop("#pending-bar", "hidden"), false);
+    assert.equal((await text("#pending-text")).split("Sperre: ")[1], "kürzere Haltezeit, kürzere Abkühlzeit, YouTube nicht mehr gesperrt");
+    assert.equal(await text("#btn-apply"), "Übernehmen – 30 s halten");
+    assert.equal(await page.evaluate(() => scrollY), 0, "page must not jump");
+    assert.equal((await page.evaluate(() => browser.runtime.sendMessage({ type: "getState" }))).settings.holdSeconds, 60);
+    await shot("02-einstellungen-ausstehend");
+  });
+
+  await step("Apply via hold round (DEV: Tab jumps to 5 s), then unlocked for 5 minutes", async () => {
+    await click("#btn-apply");
+    await sleep(900);
+    assert.ok((await href()).startsWith(`${BASE}blocked.html?mode=settings`), await href());
+    assert.match(await text("#question"), /Einstellungen lockern/);
+    assert.equal(await text("#gate"), "Wird übernommen: kürzere Haltezeit, kürzere Abkühlzeit, YouTube nicht mehr gesperrt.");
+    assert.equal(await prop("#target", "hidden"), true);
+    await shot("03-einstellungen-halte-runde");
+    const t0 = Date.now();
+    const result = await holdThrough(40, { devSkip: true });
+    assert.equal(result.step, "step-done");
+    assert.ok(Date.now() - t0 < 15000, `Tab didn't shorten it: ${Date.now() - t0} ms`);
+    log(`Hold round with Tab done after ${Math.round((Date.now() - t0) / 1000)} s`);
+    assert.equal(await text("#done-title"), "Änderungen übernommen.");
+    await sleep(2200); // redirects after 1.5 s
+    assert.ok((await href()).startsWith(`${BASE}options.html`), await href());
+    await sleep(500);
+    assert.match(await text("#protect-status"), /Entsperrt – noch 4:/);
+    assert.equal(await prop("#pending-bar", "hidden"), true);
+    let s = (await state()).settings;
+    assert.deepEqual([s.holdSeconds, s.cooldownMinutes, s.disabledSites], [10, 0, ["youtube"]]);
+    // turn YouTube back on (tightening)
+    await page.evaluate(() => document.querySelector('#site-list [data-id="youtube"] input').click());
+    await sleep(400);
+    s = (await state()).settings;
+    assert.deepEqual(s.disabledSites, []);
+  });
+
+  await step("Free time for Reddit only, starting now", async () => {
+    await go(`${BASE}options.html`);
+    await click("#add-free");
+    await sleep(400);
+    const now = new Date();
+    const hm = (d) => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+    const from = hm(new Date(now.getTime() - 60 * 60 * 1000));
+    const to = hm(new Date(now.getTime() + 60 * 60 * 1000));
+    await page.evaluate(
+      ([a, b]) => {
+        const inputs = document.querySelectorAll("#free-list input.time");
+        inputs[0].value = a;
+        inputs[0].dispatchEvent(new Event("change", { bubbles: true }));
+        inputs[1].value = b;
+        inputs[1].dispatchEvent(new Event("change", { bubbles: true }));
+      },
+      [from, to]
+    );
+    await sleep(300);
+    // click the "Reddit" chip in the row → applies to Reddit only
+    await clickText("#free-list .free-sites .day", "Reddit");
+    await sleep(500);
+    const s = (await state()).settings;
+    assert.deepEqual(s.freeTimes.map((w) => [w.from, w.to, w.sites]), [[from, to, ["reddit"]]]);
+    await go(`${BASE}options.html`);
+    await shot("04-einstellungen-freizeit");
+  });
+
+  await step("Reddit is open during free time, widget collapsed with 🌙", async () => {
+    await go("http://www.reddit.com/r/de");
+    assert.ok((await href()).startsWith("http://www.reddit.com/"), (await href()));
+    await waitFor("#esb-root");
+    assert.equal(await page.evaluate(() => document.getElementById("esb-root").classList.contains("esb-collapsed")), true);
+    assert.equal(await text("#esb-root .esb-icon"), "🌙");
+    await shot("05-reddit-freizeit");
+    // YouTube stays blocked
+    await go("http://www.youtube.com/");
+    assert.ok((await href()).startsWith(`${BASE}blocked.html?site=youtube`), (await href()));
+  });
+
+  await step("Tightening without unlocking: daily limit 2, increasing hold time +15 s", async () => {
+    await go(`${BASE}options.html`);
+    await click("#btn-lock-settings");
+    await sleep(300);
+    assert.match(await text("#protect-status"), /Geschützt/);
+    await setNumber("dailyLimit", 2);
+    await click("#escalate");
+    await sleep(300);
+    await setNumber("escalateSeconds", 15);
+    const s = (await state()).settings;
+    assert.deepEqual([s.dailyLimit, s.escalate, s.escalateSeconds], [2, true, 15]);
+    // and loosening is blocked again
+    await setNumber("dailyLimit", 5);
+    assert.equal((await page.evaluate(() => browser.runtime.sendMessage({ type: "getState" }))).settings.dailyLimit, 2);
+    assert.equal((await text("#pending-text")).split("Sperre: ")[1], "höheres Tageslimit");
+    await click("#btn-discard");
+    await sleep(300);
+    assert.equal(await prop("#dailyLimit", "value"), "2");
+  });
+
+  await step("Unlock YouTube (10 s), widget opens, increasing hold time is 25 s afterwards", async () => {
+    await go("http://www.youtube.com/");
+    assert.equal(await text("#gate"), "Heute 0 von 2 Freischaltungen genutzt.");
+    const result = await holdThrough(30);
+    assert.equal(result.step, "step-done");
+    assert.match(await text("#done-lead"), /Heute noch 1 Freischaltung übrig/);
+    await sleep(4200);
+    assert.ok((await href()).startsWith("http://www.youtube.com/"), (await href()));
+    await waitFor("#esb-root");
+    assert.equal(await page.evaluate(() => document.getElementById("esb-root").classList.contains("esb-collapsed")), false);
+    assert.equal(await text("#esb-root .esb-icon"), "⏳");
+    await shot("06-youtube-offen-widget");
+    const g = (await state()).gates.youtube;
+    assert.deepEqual([g.count, g.remaining, g.holdSeconds], [1, 1, 25]);
+  });
+
+  await step("Auto-open motivation off: widget stays collapsed", async () => {
+    await go(`${BASE}options.html`);
+    await click("#peekMotivation");
+    await sleep(300);
+    assert.equal((await state()).settings.peekMotivation, false);
+    await go("http://www.youtube.com/");
+    await waitFor("#esb-root");
+    assert.equal(await page.evaluate(() => document.getElementById("esb-root").classList.contains("esb-collapsed")), true);
+  });
+
+  await step("Lock now → second unlock with 25 s → daily limit reached", async () => {
+    await go("http://www.youtube.com/");
+    await waitFor("#esb-root .esb-lock");
+    await click("#esb-root .esb-lock");
+    await sleep(1200);
+    assert.ok((await href()).startsWith(`${BASE}blocked.html?site=youtube`), (await href()));
+    assert.match(await text("#gate"), /Heute 1 von 2 Freischaltungen genutzt\. Haltezeit diesmal: 25 Sekunden\./);
+    const t0 = Date.now();
+    const result = await holdThrough(60);
+    assert.equal(result.step, "step-done");
+    assert.ok(Date.now() - t0 >= 24000, `too fast: ${Date.now() - t0} ms`);
+    assert.match(await text("#done-lead"), /letzte Freischaltung für heute/);
+    await sleep(4200);
+    await waitFor("#esb-root .esb-lock");
+    await click("#esb-root .esb-lock");
+    await sleep(1200);
+    assert.ok((await href()).startsWith(`${BASE}blocked.html?site=youtube`), (await href()));
+    assert.match(await text("#gate"), /Tageslimit erreicht/);
+    assert.equal(await prop("#btn-yes", "hidden"), true);
+    await shot("07-tageslimit");
+  });
+
+  await step("Cooldown: Instagram pauses after unlocking and locking", async () => {
+    await go(`${BASE}options.html`);
+    await setNumber("cooldownMinutes", 5); // tightening works without unlocking
+    await go("http://www.instagram.com/");
+    const result = await holdThrough(30);
+    assert.equal(result.step, "step-done");
+    await sleep(4200);
+    await waitFor("#esb-root .esb-lock");
+    await click("#esb-root .esb-lock");
+    await sleep(1500);
+    assert.ok((await href()).startsWith(`${BASE}blocked.html?site=instagram`), (await href()));
+    assert.match(await text("#gate"), /Pause\./);
+    assert.equal(await prop("#btn-yes", "disabled"), true);
+    assert.match(await text("#btn-yes"), /Pause – noch 4:5\d/);
+    await shot("08-abkuehlzeit");
+  });
+
+  await step("Add a custom site: tiktok.com gets blocked (open tabs too)", async () => {
+    const other = await browser.newPage();
+    await other.goto("http://www.tiktok.com/@x", { timeout: 3000 }).catch(() => {});
+    await go(`${BASE}options.html`);
+    await page.evaluate(() => {
+      document.getElementById("site-domains").value = "https://www.TikTok.com/foryou";
+      document.getElementById("site-name").value = "TikTok";
+    });
+    // permissions.request needs a real click (user gesture), not el.click()
+    const submit = await center("#add-site button[type=submit]");
+    await page.mouse.click(submit.x, submit.y);
+    await sleep(1500);
+    const s = (await state()).settings;
+    assert.deepEqual(s.customSites, [{ id: "c-tiktok-com", name: "TikTok", domains: ["tiktok.com"] }]);
+    await sleep(500);
+    assert.ok((await other.evaluate(() => location.href)).startsWith(`${BASE}blocked.html?site=c-tiktok-com`), `open tab: ${(await other.evaluate(() => location.href))}`);
+    await other.close();
+    await go("http://vm.tiktok.com/abc");
+    assert.ok((await href()).startsWith(`${BASE}blocked.html?site=c-tiktok-com`), (await href()));
+    assert.match(await text("#question"), /auf TikTok gehen/);
+    await shot("09-tiktok-gesperrt");
+    // removing loosens → protected
+    await go(`${BASE}options.html`);
+    await click('#site-list [data-id="c-tiktok-com"] .danger');
+    await sleep(500);
+    assert.equal((await text("#pending-text")).split("Sperre: ")[1], "TikTok nicht mehr gesperrt");
+    assert.equal((await page.evaluate(() => browser.runtime.sendMessage({ type: "getState" }))).settings.customSites.length, 1);
+    await click("#btn-discard");
+    await sleep(300);
+    assert.equal(await prop("#pending-bar", "hidden"), true);
+    assert.ok(await page.evaluate(() => Boolean(document.querySelector('#site-list [data-id="c-tiktok-com"]'))));
+  });
+
+  await step("Popup shows limit, break and free time", async () => {
+    await go(`${BASE}popup.html`);
+    await sleep(500);
+    const rows = await page.evaluate(() =>
+      [...document.querySelectorAll("#sites li")].map((li) => li.textContent.replace(/\s+/g, " ").trim())
+    );
+    log(rows.join(" | "));
+    assert.ok(rows.some((r) => r.startsWith("YouTube") && r.includes("Tageslimit erreicht")));
+    assert.ok(rows.some((r) => r.startsWith("Instagram") && /Pause · noch 4:/.test(r)));
+    assert.ok(rows.some((r) => r.startsWith("Reddit") && r.includes("Freizeit")));
+    assert.ok(rows.some((r) => r.startsWith("Twitter") && r.includes("noch 2× heute")));
+    await shot("10-popup");
+    const links = () => page.evaluate(() => [...document.querySelectorAll(".links a")].map((a) => [a.textContent, a.href]));
+    const expected = [
+      ["Installationsseite", "https://eppic.github.io/social-blocker/"],
+      ["GitHub", "https://github.com/eppic/social-blocker"],
+    ];
+    assert.deepEqual(await links(), expected);
+    await go(`${BASE}options.html`);
+    assert.deepEqual(await links(), expected);
+    assert.equal(await page.evaluate(() => document.querySelector(".sub a").href), "https://eppic.github.io/social-blocker/");
+  });
+
+  await go(`${BASE}options.html`);
+  await shot("11-einstellungen-ende");
+} finally {
+  await browser.close();
+  proxy.close();
+}
+console.log(failures ? `\n${failures} step(s) failed` : "\nAll browser steps passed");
+process.exit(failures ? 1 : 0);

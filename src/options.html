@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Eppic's Social Blocker</title>
+  <link rel="icon" href="../icons/icon.svg">
+  <link rel="stylesheet" href="options.css">
+</head>
+<body>
+  <!-- Texts come from i18n.js (data-i18n); data-info becomes an ⓘ with a tooltip -->
+  <main class="page">
+    <header class="head">
+      <img src="../icons/icon.svg" alt="" width="36" height="36">
+      <div>
+        <h1 data-i18n="opt.title"></h1>
+        <p class="sub"><a href="https://eppic.github.io/social-blocker/" target="_blank" rel="noopener" data-i18n-attr="title:links.siteTitle">Eppic's Social Blocker</a></p>
+      </div>
+      <span class="saved" id="saved" role="status" aria-live="polite"></span>
+      <label class="lang">
+        <span class="visually-hidden" data-i18n="opt.language"></span>
+        <select id="language">
+          <option value="auto" data-i18n="opt.languageAuto"></option>
+          <option value="en">English</option>
+          <option value="de">Deutsch</option>
+        </select>
+      </label>
+    </header>
+
+    <section class="card protect" id="protect-card" aria-labelledby="h-protect">
+      <h2 id="h-protect"><span data-i18n="protect.h"></span><span data-info="info.protect"></span></h2>
+      <p class="protect-status" id="protect-status"></p>
+      <p class="error" id="protect-error" role="alert" hidden></p>
+      <div class="row">
+        <button type="button" class="btn ghost" id="btn-lock-settings" hidden data-i18n="protect.lockAgain"></button>
+      </div>
+      <label class="check">
+        <input type="checkbox" id="protectSettings" data-bool="protectSettings">
+        <span>
+          <b data-i18n="protect.label"></b>
+          <small data-i18n="protect.desc"></small>
+        </span>
+      </label>
+      <div class="field">
+        <span class="label"><label for="settingsHoldSeconds" data-i18n="protect.hold"></label><span data-info="info.settingsHold"></span></span>
+        <span class="unit"><input type="number" id="settingsHoldSeconds" inputmode="numeric"><em data-i18n="unit.seconds"></em></span>
+      </div>
+    </section>
+
+    <section class="card" id="card-sites" aria-labelledby="h-sites">
+      <h2 id="h-sites" data-i18n="sites.h"></h2>
+      <p class="hint" data-i18n="sites.hint"></p>
+      <ul class="site-list" id="site-list"></ul>
+
+      <form class="add-site" id="add-site" novalidate>
+        <h3 data-i18n="sites.add"></h3>
+        <div class="add-fields">
+          <div class="field">
+            <span class="label"><label for="site-domains" data-i18n="sites.domain"></label><span data-info="info.domain"></span></span>
+            <input id="site-domains" type="text" placeholder="tiktok.com" autocomplete="off" autocapitalize="off"
+              spellcheck="false" inputmode="url" required>
+          </div>
+          <div class="field">
+            <span class="label"><label for="site-name"><span data-i18n="sites.name"></span> <em data-i18n="sites.optional"></em></label></span>
+            <input id="site-name" type="text" placeholder="TikTok" maxlength="40" autocomplete="off">
+          </div>
+          <button type="submit" class="btn" data-i18n="sites.addButton"></button>
+        </div>
+        <p class="error" id="site-error" role="alert" hidden></p>
+        <p class="hint small" data-i18n="sites.addHint"></p>
+      </form>
+    </section>
+
+    <section class="card" id="card-free" aria-labelledby="h-free">
+      <h2 id="h-free"><span data-i18n="free.h"></span><span data-info="info.free"></span></h2>
+      <p class="hint" data-i18n="free.hint"></p>
+      <p class="free-status" id="free-status"></p>
+      <ul class="free-list" id="free-list"></ul>
+      <button type="button" class="btn ghost" id="add-free" data-i18n="free.add"></button>
+    </section>
+
+    <section class="card" aria-labelledby="h-unlock">
+      <h2 id="h-unlock" data-i18n="unlock.h"></h2>
+      <div class="fields">
+        <div class="field">
+          <span class="label"><label for="holdSeconds" data-i18n="unlock.hold"></label><span data-info="info.holdSeconds"></span></span>
+          <span class="unit"><input type="number" id="holdSeconds" inputmode="numeric"><em data-i18n="unit.seconds"></em></span>
+        </div>
+        <div class="field">
+          <span class="label"><label for="unlockMinutes" data-i18n="unlock.open"></label><span data-info="info.unlockMinutes"></span></span>
+          <span class="unit"><input type="number" id="unlockMinutes" inputmode="numeric"><em data-i18n="unit.minutes"></em></span>
+        </div>
+        <div class="field">
+          <span class="label"><label for="promptSeconds" data-i18n="unlock.promptTime"></label><span data-info="info.promptSeconds"></span></span>
+          <span class="unit"><input type="number" id="promptSeconds" inputmode="numeric"><em data-i18n="unit.seconds"></em></span>
+        </div>
+        <div class="field">
+          <span class="label"><label for="minPrompts" id="l-prompts" data-i18n="unlock.prompts"></label><span data-info="info.prompts"></span></span>
+          <span class="unit">
+            <input type="number" id="minPrompts" inputmode="numeric">
+            <em data-i18n="unlock.to"></em>
+            <input type="number" id="maxPrompts" inputmode="numeric" data-i18n-attr="aria-label:unlock.max">
+          </span>
+        </div>
+      </div>
+      <p class="hint small" id="prompt-hint" hidden></p>
+
+      <div class="check">
+        <input type="checkbox" id="peekMotivation" data-bool="peekMotivation">
+        <span>
+          <span class="label"><label for="peekMotivation"><b data-i18n="unlock.peek"></b></label><span data-info="info.peek"></span></span>
+          <small data-i18n="unlock.peekDesc"></small>
+        </span>
+      </div>
+
+      <button type="button" class="btn ghost" id="reset" data-i18n="unlock.reset"></button>
+    </section>
+
+    <section class="card" aria-labelledby="h-limits">
+      <h2 id="h-limits" data-i18n="limits.h"></h2>
+      <p class="hint" data-i18n="limits.hint"></p>
+      <div class="fields">
+        <div class="field">
+          <span class="label"><label for="dailyLimit" data-i18n="limits.daily"></label><span data-info="info.dailyLimit"></span></span>
+          <span class="unit"><input type="number" id="dailyLimit" inputmode="numeric"><em data-i18n="limits.dailyUnit"></em></span>
+          <small data-i18n="limits.dailyHint"></small>
+        </div>
+        <div class="field">
+          <span class="label"><label for="cooldownMinutes" data-i18n="limits.cooldown"></label><span data-info="info.cooldown"></span></span>
+          <span class="unit"><input type="number" id="cooldownMinutes" inputmode="numeric"><em data-i18n="limits.cooldownUnit"></em></span>
+          <small data-i18n="limits.cooldownHint"></small>
+        </div>
+      </div>
+      <div class="check">
+        <input type="checkbox" id="escalate" data-bool="escalate">
+        <span>
+          <span class="label"><label for="escalate"><b data-i18n="limits.escalate"></b></label><span data-info="info.escalate"></span></span>
+          <small data-i18n="limits.escalateDesc"></small>
+        </span>
+      </div>
+      <div class="field escalate-field">
+        <span class="label"><label for="escalateSeconds" data-i18n="limits.escalateBy"></label></span>
+        <span class="unit"><em>+</em><input type="number" id="escalateSeconds" inputmode="numeric"><em data-i18n="unit.seconds"></em></span>
+      </div>
+    </section>
+
+    <!-- Loosening changes stay visible but are only saved after a hold round -->
+    <div class="pending-bar" id="pending-bar" role="region" data-i18n-attr="aria-label:pending.region" hidden>
+      <p id="pending-text"></p>
+      <div class="row">
+        <button type="button" class="btn ghost" id="btn-discard" data-i18n="pending.discard"></button>
+        <button type="button" class="btn" id="btn-apply"></button>
+      </div>
+    </div>
+  </main>
+
+  <footer class="links">
+    <a href="https://eppic.github.io/social-blocker/" target="_blank" rel="noopener" data-i18n="links.site"></a>
+    <span aria-hidden="true">·</span>
+    <a href="https://github.com/eppic/social-blocker" target="_blank" rel="noopener" data-i18n="links.github"></a>
+  </footer>
+
+  <div class="tooltip" id="tooltip" role="tooltip" hidden></div>
+
+  <script src="i18n.js"></script>
+  <script src="common.js"></script>
+  <script src="options.js"></script>
+</body>
+</html>

@@ -1,0 +1,84 @@
+{
+  "manifest_version": 2,
+  "name": "Eppic's Social Blocker",
+  "version": "1.1.0",
+  "default_locale": "en",
+  "description": "__MSG_extensionDescription__",
+  "icons": {
+    "48": "icons/icon.svg",
+    "96": "icons/icon.svg"
+  },
+  "permissions": [
+    "webRequest",
+    "webRequestBlocking",
+    "storage",
+    "alarms",
+    "*://*.youtube.com/*",
+    "*://*.youtu.be/*",
+    "*://*.reddit.com/*",
+    "*://*.redd.it/*",
+    "*://*.twitter.com/*",
+    "*://*.x.com/*",
+    "*://*.instagram.com/*"
+  ],
+  "optional_permissions": [
+    "*://*/*"
+  ],
+  "background": {
+    "scripts": [
+      "src/i18n.js",
+      "src/common.js",
+      "src/background.js"
+    ]
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "*://*.youtube.com/*",
+        "*://*.youtu.be/*",
+        "*://*.reddit.com/*",
+        "*://*.redd.it/*",
+        "*://*.twitter.com/*",
+        "*://*.x.com/*",
+        "*://*.instagram.com/*"
+      ],
+      "js": [
+        "src/i18n.js",
+        "src/common.js",
+        "src/motivation.js",
+        "src/content.js"
+      ],
+      "css": [
+        "src/content.css"
+      ],
+      "run_at": "document_start"
+    }
+  ],
+  "browser_action": {
+    "default_icon": "icons/icon.svg",
+    "default_title": "Eppic's Social Blocker",
+    "default_popup": "src/popup.html"
+  },
+  "options_ui": {
+    "page": "src/options.html",
+    "open_in_tab": true
+  },
+  "web_accessible_resources": [
+    "src/blocked.html"
+  ],
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "social-blocker@eppic.github.io",
+      "update_url": "https://eppic.github.io/social-blocker/updates.json",
+      "strict_min_version": "140.0",
+      "data_collection_permissions": {
+        "required": [
+          "none"
+        ]
+      }
+    },
+    "gecko_android": {
+      "strict_min_version": "142.0"
+    }
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "name": "eppic-social-blocker",
+  "version": "1.1.0",
+  "private": true,
+  "description": "Firefox extension (desktop & Android) that blocks YouTube, Reddit, Twitter, Instagram and custom sites.",
+  "scripts": {
+    "test": "node tests/run.js",
+    "test:browser": "node tests/browser.mjs",
+    "lint": "pnpm dlx web-ext lint --self-hosted",
+    "start": "pnpm dlx web-ext run",
+    "android": "pnpm dlx web-ext run -t firefox-android",
+    "build": "pnpm dlx web-ext build --overwrite-dest",
+    "release": "node scripts/release.mjs"
+  },
+  "webExt": {
+    "ignoreFiles": [
+      "tests",
+      "scripts",
+      "site",
+      "package.json",
+      "pnpm-lock.yaml",
+      "README.md",
+      "CLAUDE.md",
+      "PLAN.md",
+      ".gitignore",
+      "web-ext-artifacts"
+    ]
+  },
+  "devDependencies": {
+    "puppeteer-core": "24.10.0"
+  }
+}

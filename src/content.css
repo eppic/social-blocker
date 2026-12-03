@@ -1,0 +1,113 @@
+/* Widget on YouTube & co. – injected via the manifest so the site's CSP doesn't apply.
+   Everything under #esb-root is first reset to browser defaults (except SVG content,
+   whose colors are set as attributes). */
+
+#esb-root,
+#esb-root *:not(svg):not(svg *) {
+  all: revert;
+  box-sizing: border-box;
+}
+
+#esb-root svg {
+  all: revert;
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+#esb-root {
+  position: fixed;
+  left: 16px;
+  bottom: 16px;
+  z-index: 2147483647;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  font: 400 14px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif;
+  color: #f1f5f9;
+  text-align: left;
+  text-transform: none;
+  letter-spacing: normal;
+  word-spacing: normal;
+  white-space: normal;
+  direction: ltr;
+  visibility: visible;
+  pointer-events: none;
+}
+
+@media (max-width: 640px) {
+  #esb-root { left: 10px; bottom: 72px; } /* above the navigation bars of mobile sites */
+}
+
+#esb-root .esb-pill,
+#esb-root .esb-card { pointer-events: auto; }
+
+#esb-root .esb-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.9);
+  box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.7);
+  font: 600 13px/1.2 system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif;
+  color: #f1f5f9;
+  cursor: pointer;
+}
+#esb-root .esb-icon { font-size: 14px; }
+#esb-root .esb-time { font-weight: 800; font-variant-numeric: tabular-nums; }
+#esb-root .esb-site { font-weight: 600; color: #94a3b8; }
+
+#esb-root.esb-urgent .esb-pill {
+  background: #b91c1c;
+  border-color: #fca5a5;
+  animation: esb-pulse 1s ease-in-out infinite;
+}
+#esb-root.esb-urgent .esb-site { color: #fee2e2; }
+
+#esb-root .esb-card {
+  display: block;
+  width: 290px;
+  max-width: calc(100vw - 20px);
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 18px;
+  background: rgba(15, 23, 42, 0.95);
+  box-shadow: 0 24px 60px -16px rgba(0, 0, 0, 0.8);
+  animation: esb-in 0.3s ease both;
+}
+#esb-root.esb-collapsed .esb-card { display: none; }
+
+#esb-root .esb-art { display: block; height: 160px; background: #111827; }
+#esb-root .esb-body { display: block; padding: 12px 14px 14px; }
+#esb-root .esb-quote {
+  display: block;
+  font: italic 500 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif;
+  color: #e2e8f0;
+}
+#esb-root .esb-by { display: block; margin-top: 2px; font-size: 12px; color: #94a3b8; }
+#esb-root .esb-info { display: block; margin-top: 10px; font-size: 12px; color: #94a3b8; }
+#esb-root .esb-actions { display: flex; gap: 8px; margin-top: 12px; }
+#esb-root .esb-btn {
+  display: inline-block;
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 10px;
+  font: 700 13px/1.2 system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif;
+  cursor: pointer;
+}
+#esb-root .esb-lock { border: 0; background: #22c55e; color: #052e16; }
+#esb-root .esb-close { border: 1px solid rgba(255, 255, 255, 0.16); background: transparent; color: #cbd5e1; }
+
+@keyframes esb-in { from { opacity: 0; transform: translateY(10px); } }
+@keyframes esb-pulse { 50% { transform: scale(1.06); } }
+
+@media (prefers-reduced-motion: reduce) {
+  #esb-root .esb-card, #esb-root.esb-urgent .esb-pill { animation: none; }
+}

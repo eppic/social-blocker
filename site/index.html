@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en" data-lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{NAME}} – Firefox extension</title>
+  <meta name="description" content="Firefox extension for desktop and Android that blocks YouTube, Reddit, Twitter, Instagram and your own sites until you hold on.">
+  <link rel="icon" href="icon.svg">
+  <style>
+    :root { color-scheme: dark; --line: rgba(255, 255, 255, 0.1); --muted: #94a3b8; --soft: #cbd5e1; --ok: #22c55e; }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      padding: clamp(24px, 6vw, 72px) 16px;
+      font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif;
+      color: #f1f5f9;
+      background:
+        radial-gradient(ellipse 80% 50% at 50% -10%, rgba(124, 58, 237, 0.35), transparent),
+        radial-gradient(ellipse 60% 40% at 100% 100%, rgba(244, 63, 94, 0.18), transparent),
+        #070b18;
+    }
+    main { width: min(720px, 100%); margin: 0 auto; }
+    header { display: flex; align-items: center; gap: 18px; margin-bottom: 28px; }
+    header img { width: 72px; height: 72px; flex: none; }
+    h1 { margin: 0; font-size: clamp(1.7rem, 5vw, 2.5rem); line-height: 1.1; letter-spacing: -0.02em; }
+    .version { margin: 4px 0 0; color: var(--muted); font-size: 0.9rem; }
+    .lead { margin: 0 0 28px; font-size: 1.1rem; color: var(--soft); }
+    .card { padding: clamp(20px, 4vw, 32px); margin-bottom: 20px; border: 1px solid var(--line); border-radius: 22px; background: rgba(12, 17, 34, 0.75); }
+    h2 { margin: 0 0 14px; font-size: 1.15rem; }
+    ol, ul { margin: 0; padding-left: 1.3em; }
+    li + li { margin-top: 8px; }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      margin: 4px 0 18px;
+      padding: 15px 24px;
+      border-radius: 14px;
+      font-weight: 800;
+      text-decoration: none;
+      color: #04170b;
+      background: linear-gradient(135deg, #4ade80, #16a34a);
+      box-shadow: 0 12px 30px -12px rgba(34, 197, 94, 0.8);
+    }
+    .btn:hover { filter: brightness(1.05); }
+    .note { padding: 14px 16px; border-radius: 14px; border: 1px solid rgba(250, 204, 21, 0.35); background: rgba(250, 204, 21, 0.08); color: #fde68a; }
+    .muted { color: var(--muted); font-size: 0.92rem; }
+    b { color: #fff; }
+    footer { margin-top: 32px; text-align: center; }
+    a { color: #a5b4fc; }
+      /* Bilingual: everything exists as lang="en" and lang="de"; the language in html[data-lang] is shown */
+    html[data-lang="en"] body [lang="de"], html[data-lang="de"] body [lang="en"] { display: none !important; }
+    header > div { flex: 1; }
+    .lang { align-self: flex-start; }
+    .lang select {
+      padding: 6px 10px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      font: inherit;
+      font-size: 0.9rem;
+      color: #f1f5f9;
+      background: rgba(255, 255, 255, 0.06);
+    }
+    @media (max-width: 520px) { header { flex-wrap: wrap; } .lang { order: 3; align-self: auto; } }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <img src="icon.svg" alt="">
+      <div>
+        <h1>{{NAME}}</h1>
+        <p class="version">
+          <span lang="en">Firefox extension · version {{VERSION}} · desktop &amp; Android</span>
+          <span lang="de">Firefox-Erweiterung · Version {{VERSION}} · Desktop &amp; Android</span>
+        </p>
+      </div>
+      <label class="lang">
+        <span hidden>Language / Sprache</span>
+        <select id="language" aria-label="Language / Sprache">
+          <option value="auto" lang="en">Automatic (browser language)</option>
+          <option value="auto" lang="de">Automatisch (Browser-Sprache)</option>
+          <option value="en">English</option>
+          <option value="de">Deutsch</option>
+        </select>
+      </label>
+    </header>
+
+    <p class="lead" lang="en">
+      Blocks <b>YouTube, Reddit, Twitter/X and Instagram</b> and any other site you add. If you still want in, you first
+      have to hold a box for 50 seconds and click random confirmations along the way. Then the site is open for
+      15 minutes, at most 3 times a day. You set the times, limits and free time yourself. Motivational pictures and
+      quotes everywhere.
+    </p>
+    <p class="lead" lang="de">
+      Sperrt <b>YouTube, Reddit, Twitter/X und Instagram</b> und jede weitere Seite, die du hinzufügst. Wer trotzdem
+      rein will, muss erst 50 Sekunden ein Feld halten und zwischendurch zufällige Bestätigungen anklicken. Danach ist
+      die Seite 15 Minuten offen, höchstens 3-mal am Tag. Zeiten, Limits und Freizeit stellst du selbst ein. Überall
+      dabei: Motivationsbilder und Sprüche.
+    </p>
+
+    <p class="note" id="not-firefox" hidden>
+      <span lang="en">This is a Firefox extension. Open this page in Firefox (on your computer or phone) to install it.</span>
+      <span lang="de">Das hier ist eine Firefox-Erweiterung. Öffne diese Seite in Firefox (am Rechner oder am Handy), um sie zu installieren.</span>
+    </p>
+
+    <section class="card" id="desktop">
+      <h2><span lang="en">Firefox on your computer</span><span lang="de">Firefox am Rechner</span></h2>
+      <a class="btn" href="{{XPI}}">⬇ <span lang="en">Install in Firefox</span><span lang="de">In Firefox installieren</span></a>
+      <ol lang="en">
+        <li>Click the button.</li>
+        <li>Firefox asks once whether this site may install software: <b>Continue to Installation</b>.</li>
+        <li>Click <b>Add</b>. Done.</li>
+      </ol>
+      <ol lang="de">
+        <li>Auf den Button klicken.</li>
+        <li>Firefox fragt einmal, ob diese Seite Software installieren darf: <b>Weiter zur Installation</b>.</li>
+        <li><b>Hinzufügen</b> klicken. Fertig.</li>
+      </ol>
+    </section>
+
+    <section class="card" id="android">
+      <h2><span lang="en">Firefox on your phone (Android)</span><span lang="de">Firefox am Handy (Android)</span></h2>
+      <a class="btn" href="{{XPI}}" download>⬇ <span lang="en">Download file</span><span lang="de">Datei herunterladen</span></a>
+      <ol lang="en">
+        <li>Tap the button – the file <b>social-blocker.xpi</b> is downloaded.</li>
+        <li>In Firefox: <b>Settings → About Firefox</b>, then tap the <b>Firefox logo five times</b>.</li>
+        <li>Back in <b>Settings</b>, at the very bottom there is now <b>“Install add-on from file”</b>.</li>
+        <li>Pick the downloaded file and tap <b>Add</b>.</li>
+      </ol>
+      <ol lang="de">
+        <li>Auf den Button tippen – die Datei <b>social-blocker.xpi</b> wird heruntergeladen.</li>
+        <li>In Firefox: <b>Einstellungen → Über Firefox</b> und dort <b>fünfmal aufs Firefox-Logo</b> tippen.</li>
+        <li>Zurück in die <b>Einstellungen</b>: ganz unten steht jetzt <b>„Erweiterung aus Datei installieren“</b>.</li>
+        <li>Die heruntergeladene Datei auswählen und <b>Hinzufügen</b> tippen.</li>
+      </ol>
+      <p class="muted">
+        <span lang="en">If your Firefox version doesn't have that entry, Firefox Beta or Nightly will work.</span>
+        <span lang="de">Fehlt der Eintrag in deiner Firefox-Version, klappt es mit Firefox Beta oder Nightly.</span>
+      </p>
+    </section>
+
+    <section class="card">
+      <h2><span lang="en">Good to know</span><span lang="de">Gut zu wissen</span></h2>
+      <ul lang="en">
+        <li>Updates arrive automatically – installing once is enough.</li>
+        <li>The extension collects no data. Everything stays local in your Firefox.</li>
+        <li>The file is signed by Mozilla, otherwise Firefox wouldn't install it.</li>
+        <li>The extension speaks English and German – it follows your Firefox language, and you can switch it in its settings.</li>
+      </ul>
+      <ul lang="de">
+        <li>Updates kommen automatisch – einmal installieren reicht.</li>
+        <li>Die Erweiterung sammelt keine Daten. Alles bleibt lokal in deinem Firefox.</li>
+        <li>Die Datei ist von Mozilla signiert, sonst würde Firefox sie nicht installieren.</li>
+        <li>Die Erweiterung spricht Englisch und Deutsch – sie richtet sich nach deiner Firefox-Sprache, umstellen kannst du in ihren Einstellungen.</li>
+      </ul>
+    </section>
+
+    <footer class="muted">
+      <span lang="en">Made by</span><span lang="de">Gemacht von</span> <a href="/">eppic</a>
+    </footer>
+  </main>
+
+  <script>
+    // Language: saved choice, otherwise the browser's; English by default.
+    const root = document.documentElement;
+    const select = document.getElementById("language");
+    const browserLang = () => ((navigator.language || "en").toLowerCase().startsWith("de") ? "de" : "en");
+    function setLang(choice) {
+      const lang = choice === "de" || choice === "en" ? choice : browserLang();
+      root.dataset.lang = root.lang = lang;
+      document.title = document.title.replace(/ – .*$/, lang === "de" ? " – Firefox-Erweiterung" : " – Firefox extension");
+      // "Automatic" exists twice (one per language) – select the visible one
+      select.value = choice === "de" || choice === "en" ? choice : "auto";
+      if (select.value === "auto") select.selectedIndex = lang === "de" ? 1 : 0;
+    }
+    let saved = null;
+    try { saved = localStorage.getItem("lang"); } catch {}
+    setLang(saved);
+    select.addEventListener("change", () => {
+      try {
+        if (select.value === "auto") localStorage.removeItem("lang");
+        else localStorage.setItem("lang", select.value);
+      } catch {}
+      setLang(select.value);
+    });
+
+    const ua = navigator.userAgent;
+    const firefox = /Firefox\//.test(ua);
+    const android = /Android/.test(ua);
+    document.getElementById("not-firefox").hidden = firefox;
+    // Move the matching instructions to the top; the other stays visible below.
+    if (android) document.querySelector("main").insertBefore(
+      document.getElementById("android"),
+      document.getElementById("desktop")
+    );
+  </script>
+</body>
+</html>

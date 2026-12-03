@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Eppic's Social Blocker</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header class="head">
+    <img src="../icons/icon.svg" alt="" width="28" height="28">
+    <h1>Eppic's Social Blocker</h1>
+    <button type="button" class="options" id="btn-options" data-i18n-attr="title:popup.settings;aria-label:popup.settings">⚙</button>
+  </header>
+
+  <figure class="motivation" id="motivation"></figure>
+
+  <section class="stats" data-i18n-attr="aria-label:popup.today">
+    <div><b id="stat-resisted">0</b><span data-i18n="popup.resisted"></span></div>
+    <div><b id="stat-blocked">0</b><span data-i18n="popup.blocked"></span></div>
+    <div><b id="stat-unlocked">0</b><span data-i18n="popup.unlocked"></span></div>
+  </section>
+
+  <p class="free" id="free" hidden></p>
+
+  <ul class="sites" id="sites"></ul>
+  <p class="empty" id="empty" hidden data-i18n="popup.empty"></p>
+
+  <p class="foot" id="foot"></p>
+  <nav class="links">
+    <a href="https://eppic.github.io/social-blocker/" target="_blank" rel="noopener" data-i18n="links.site"></a>
+    <span aria-hidden="true">·</span>
+    <a href="https://github.com/eppic/social-blocker" target="_blank" rel="noopener" data-i18n="links.github"></a>
+  </nav>
+
+  <script src="i18n.js"></script>
+  <script src="common.js"></script>
+  <script src="motivation.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>
