@@ -12,8 +12,9 @@
   const BOOLEAN_KEYS = [...document.querySelectorAll("[data-bool]")].map((input) => input.dataset.bool);
   const RESET_KEYS = ["holdSeconds", "unlockMinutes", "promptSeconds", "minPrompts", "maxPrompts", "peekMotivation", "peekSeconds"];
   const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0]; // Monday first
-  const NEW_FREE_TIME = { from: "20:00", to: "23:00", days: [0, 1, 2, 3, 4, 5, 6], sites: null };
-  const MAX_FREE_TIMES = 20;
+  const ALL_DAYS = [0, 1, 2, 3, 4, 5, 6];
+  const NEW_FREE_TIME = { from: "20:00", to: "23:00", days: ALL_DAYS, sites: null };
+  const TIME_STEP = 15; // minutes between the choices in the time lists
   const SETTINGS_CHALLENGE = `${browser.runtime.getURL("src/blocked.html")}?mode=settings`;
 
   let settings = SB.normalizeSettings({}); // what is shown right now (draft)
@@ -22,6 +23,8 @@
   let unlockedUntil = 0; // until when loosening changes are allowed
   let sending = Promise.resolve();
   let savedTimer = 0;
+  let clockFormat = "24h"; // resolved time format: "24h" | "12h"
+  let editing = null; // free-time period being edited: { index (-1 = new), draft, times, sites }
 
   /* ---------- Saving ---------- */
 
@@ -41,6 +44,7 @@
     if (pendingReasons.length) return Promise.resolve(false);
     showProtectError("");
     saved = structuredClone(settings);
+    renderFreeStatus(); // the status shows what is in effect
     renderPending();
     const snapshot = structuredClone(settings);
     sending = sending.then(() =>
@@ -81,7 +85,14 @@
       "changed",
       pending && (differs(settings.customSites, saved.customSites) || differs(settings.disabledSites, saved.disabledSites))
     );
-    $("card-free").classList.toggle("changed", pending && differs(settings.freeTimes, saved.freeTimes));
+    const freeChanged = pending && differs(settings.freeTimes, saved.freeTimes);
+    $("card-free").classList.toggle("changed", freeChanged);
+    $("free-note").hidden = !freeChanged;
+    const savedPeriods = new Set(saved.freeTimes.map((w) => JSON.stringify(w)));
+    for (const li of document.querySelectorAll("#free-list .free-item[data-index]")) {
+      const w = settings.freeTimes[li.dataset.index];
+      li.classList.toggle("changed", freeChanged && Boolean(w) && !savedPeriods.has(JSON.stringify(w)));
+    }
   }
 
   $("btn-apply").addEventListener("click", async () => {
@@ -99,6 +110,7 @@
     await browser.runtime.sendMessage({ type: "discardPending" }).catch(() => {});
     settings = structuredClone(saved);
     pendingReasons = [];
+    applyLocale();
     renderAll();
   });
 
@@ -174,14 +186,20 @@
   function applyLanguage() {
     I18N.apply();
     document.title = t("opt.docTitle");
-    for (const h2 of document.querySelectorAll(".card > h2")) h2.dataset.badge = t("pending.badge");
+    for (const h2 of document.querySelectorAll(".card h2")) h2.dataset.badge = t("pending.badge");
     renderInfoIcons();
+  }
+
+  /** Language and time format of the draft ("auto" for the time format depends on the language). */
+  function applyLocale() {
+    I18N.setLang(settings.language);
+    clockFormat = SB.setTimeFormat(settings.timeFormat);
+    applyLanguage();
   }
 
   $("language").addEventListener("change", (e) => {
     settings.language = e.target.value;
-    I18N.setLang(settings.language);
-    applyLanguage();
+    applyLocale();
     save();
     renderAll();
   });
@@ -322,13 +340,10 @@
   $("site-domains").addEventListener("input", () => showSiteError(""));
 
   /* ---------- Free time ---------- */
+  // The list shows each period as one line; "Edit" opens it in an editor. Changes only count with "Done",
+  // so half-entered times are never saved (and can't tighten the block by accident on the way).
 
-  function renderFree() {
-    $("free-list").replaceChildren(...settings.freeTimes.map((_, i) => freeRow(i)));
-    $("add-free").hidden = settings.freeTimes.length >= MAX_FREE_TIMES;
-    renderFreeStatus();
-    renderPending();
-  }
+  const isAllDay = (w) => w.from === "00:00" && w.to === "00:00";
 
   function chip(text, pressed, onClick) {
     const btn = el("button", { type: "button", className: "day", textContent: text });
@@ -337,93 +352,411 @@
     return btn;
   }
 
-  // Rows access their period by index: save() replaces the objects with validated copies.
-  function freeRow(index) {
-    const w = settings.freeTimes[index];
-    // Firefox decides the format (24 h or AM/PM) based on its language settings.
-    const timeInput = (key, label) => {
-      const input = el("input", { type: "time", className: "time", value: w[key], required: true });
-      input.setAttribute("aria-label", label);
-      input.addEventListener("change", () => {
-        if (SB.parseTime(input.value) == null) return; // partly cleared → don't save
-        settings.freeTimes[index][key] = input.value;
-        save();
-      });
-      return input;
-    };
-    const times = el(
-      "span",
-      { className: "times" },
-      timeInput("from", t("free.start")),
-      el("span", {}, t("free.to")),
-      timeInput("to", t("free.end"))
-    );
-
-    const days = el("span", { className: "days", role: "group" });
-    days.setAttribute("aria-label", t("free.days"));
-    for (const day of DAY_ORDER) {
-      const btn = chip(t(`day${day}`), w.days.includes(day), () => {
-        const current = new Set(settings.freeTimes[index].days);
-        if (current.has(day)) current.delete(day);
-        else current.add(day);
-        settings.freeTimes[index].days = [...current];
-        btn.setAttribute("aria-pressed", String(current.has(day)));
-        save();
-      });
-      days.append(btn);
+  /** "Mon–Fri", "Sat, Sun", "Mon, Wed–Fri", "Every day" (Monday first). */
+  function daysText(days) {
+    if (days.length === 7) return t("free.everyDay");
+    if (!days.length) return t("free.noDays");
+    const runs = [];
+    for (const [pos, day] of DAY_ORDER.entries()) {
+      if (!days.includes(day)) continue;
+      const last = runs.at(-1);
+      if (last && last.end === pos - 1) last.end = pos;
+      else runs.push({ start: pos, end: pos });
     }
-
-    // Which sites does the period apply to? Default: all.
-    const label = el("span", { className: "label" }, t("free.appliesTo"), infoIcon("info.appliesTo"));
-    const sites = el("span", { className: "free-sites", role: "group" }, label);
-    sites.setAttribute("aria-label", t("free.appliesTo"));
-    sites.append(
-      chip(t("free.all"), w.sites == null, () => {
-        settings.freeTimes[index].sites = null;
-        save().then(renderFree);
-      })
-    );
-    for (const site of SB.allSites(settings)) {
-      sites.append(
-        chip(site.name, Boolean(w.sites?.includes(site.id)), () => {
-          const current = settings.freeTimes[index].sites;
-          settings.freeTimes[index].sites =
-            current == null ? [site.id] : current.includes(site.id) ? current.filter((id) => id !== site.id) : [...current, site.id];
-          save().then(renderFree);
-        })
-      );
-    }
-
-    const remove = el("button", { type: "button", className: "btn small danger remove", textContent: "✕", title: t("free.remove") });
-    remove.setAttribute("aria-label", t("free.remove"));
-    remove.addEventListener("click", () => {
-      settings.freeTimes.splice(index, 1);
-      save();
-      renderFree();
-    });
-
-    const row = el("li", {}, times, days, remove, sites);
-    if (w.sites && !w.sites.length)
-      row.append(el("p", { className: "free-warn" }, t("free.none")));
-    return row;
+    const name = (pos) => t(`day${DAY_ORDER[pos]}`);
+    return runs
+      .map(({ start, end }) =>
+        end - start >= 2 ? `${name(start)}–${name(end)}` : start === end ? name(start) : `${name(start)}, ${name(end)}`
+      )
+      .join(", ");
   }
 
-  function renderFreeStatus() {
-    const now = Date.now();
-    const until = SB.freeUntil(settings.freeTimes, now);
-    const next = SB.nextFreeStart(settings.freeTimes, now);
-    $("free-status").textContent = until
-      ? t("free.now", { time: SB.formatClock(until, now) })
-      : next
-        ? t("free.next", { time: SB.formatClock(next, now) })
-        : t(settings.freeTimes.length ? "free.noDays" : "free.empty");
+  /** End of a period as text: midnight is "24:00", earlier than the start means the next day. */
+  function endText(from, to) {
+    if (to === 0) return SB.formatTime(1440);
+    return to > from ? SB.formatTime(to) : t("free.nextDay", { time: SB.formatTime(to) });
   }
 
-  $("add-free").addEventListener("click", async () => {
-    settings.freeTimes.push(structuredClone(NEW_FREE_TIME));
-    await save();
+  /** "17:00 – 24:00", "22:00 – 02:00 (next day)" or "All day". */
+  function timesText(w) {
+    if (isAllDay(w)) return t("free.allDay");
+    const from = SB.parseTime(w.from);
+    return t("free.range", { from: SB.formatTime(from), to: endText(from, SB.parseTime(w.to)) });
+  }
+
+  function sitesText(w) {
+    if (w.sites == null) return t("free.all");
+    return SB.allSites(settings)
+      .filter((s) => w.sites.includes(s.id))
+      .map((s) => s.name)
+      .join(", ");
+  }
+
+  /** Label in the time lists. With AM/PM, noon and midnight are spelled out. */
+  function choiceLabel(minutes) {
+    if (clockFormat === "12h") {
+      if (minutes === 0 || minutes === 1440) return t("clock.midnightAt", { time: SB.formatTime(0) });
+      if (minutes === 720) return t("clock.noonAt", { time: SB.formatTime(720) });
+    }
+    return SB.formatTime(minutes);
+  }
+
+  /** Every TIME_STEP minutes, plus `extra` values that aren't on that grid (e.g. from older versions). */
+  function timeGrid(...extra) {
+    const values = new Set(extra);
+    for (let m = 0; m < 1440; m += TIME_STEP) values.add(m);
+    return [...values];
+  }
+
+  function fillSelect(select, choices, value) {
+    select.replaceChildren(...choices.map(([v, label]) => el("option", { value: v, textContent: label })));
+    select.value = value;
+  }
+
+  /**
+   * Start: 00:00 … 23:45. End: in order from just after the start up to 24 hours later, with
+   * midnight as "24:00" and times after midnight marked as "next day".
+   */
+  function fillTimes(fromSelect, toSelect, d) {
+    const from = SB.parseTime(d.from);
+    const to = SB.parseTime(d.to);
+    fillSelect(
+      fromSelect,
+      timeGrid(from)
+        .sort((a, b) => a - b)
+        .map((m) => [SB.timeString(m), choiceLabel(m)]),
+      d.from
+    );
+    const ends = timeGrid(to, from)
+      .map((m) => ({ m, rel: (m - from + 1440) % 1440 || 1440 }))
+      .sort((a, b) => a.rel - b.rel)
+      .map(({ m, rel }) => {
+        const at = from + rel;
+        return [SB.timeString(m), at <= 1440 ? choiceLabel(at) : t("free.nextDay", { time: SB.formatTime(at - 1440) })];
+      });
+    fillSelect(toSelect, ends, d.to);
+  }
+
+  function draftProblems(d) {
+    const problems = [];
+    if (!d.days.length) problems.push(t("free.needDays"));
+    if (d.sites && !d.sites.length) problems.push(t("free.needSites"));
+    return problems;
+  }
+
+  function renderFormat() {
+    for (const btn of document.querySelectorAll("#time-format button"))
+      btn.setAttribute("aria-pressed", String(btn.dataset.format === clockFormat));
+  }
+
+  $("time-format").addEventListener("click", (e) => {
+    const btn = e.target.closest("button[data-format]");
+    if (!btn || btn.dataset.format === clockFormat) return;
+    settings.timeFormat = btn.dataset.format;
+    clockFormat = SB.setTimeFormat(settings.timeFormat);
+    save();
     renderFree();
   });
+
+  function renderFree() {
+    if (editing) {
+      if (editing.index >= settings.freeTimes.length) editing.index = -1; // e.g. discarded in the meantime
+      const known = new Set(SB.allSites(settings).map((s) => s.id));
+      if (editing.draft.sites) editing.draft.sites = editing.draft.sites.filter((id) => known.has(id));
+    }
+    const items = settings.freeTimes.map((w, i) => (editing?.index === i ? freeEditor() : freeItem(w, i)));
+    if (editing?.index === -1) items.push(freeEditor());
+    $("free-list").replaceChildren(...items);
+    $("add-free").hidden = Boolean(editing) || settings.freeTimes.length >= SB.MAX_FREE_TIMES;
+    renderFormat();
+    renderFreeStatus();
+    renderWeek();
+    renderPending();
+  }
+
+  /** A saved period as one line: days, times, sites – and "Edit". */
+  function freeItem(w, index) {
+    const li = el("li", { className: "free-item" });
+    li.dataset.index = index;
+    const summary = el(
+      "div",
+      { className: "free-summary" },
+      el("span", { className: "free-when" }, el("b", {}, daysText(w.days)), " ", el("span", {}, timesText(w))),
+      el("span", { className: "free-for" }, sitesText(w))
+    );
+    if (!w.days.length) summary.append(el("p", { className: "free-warn" }, t("free.warnDays")));
+    if (w.sites && !w.sites.length) summary.append(el("p", { className: "free-warn" }, t("free.none")));
+    const edit = el("button", { type: "button", className: "btn small ghost edit", textContent: t("free.edit") });
+    edit.setAttribute("aria-label", t("free.editLabel", { summary: `${daysText(w.days)}, ${timesText(w)}` }));
+    edit.disabled = Boolean(editing);
+    edit.addEventListener("click", () => startEdit(index));
+    li.append(summary, edit);
+    return li;
+  }
+
+  function startEdit(index) {
+    const source = index >= 0 ? settings.freeTimes[index] : NEW_FREE_TIME;
+    editing = { index, draft: structuredClone(source), times: null, sites: null };
+    renderFree();
+    const editor = $("free-list").querySelector(".editing");
+    editor.scrollIntoView({ block: "nearest" });
+    editor.querySelector("button").focus({ preventScroll: true });
+  }
+
+  /** Close the editor and put the focus back on the period's line (or "Add"). */
+  function stopEdit(index) {
+    editing = null;
+    renderFree();
+    const line = index >= 0 && $("free-list").querySelector(`[data-index="${index}"] .edit`);
+    (line || $("add-free")).focus({ preventScroll: true });
+  }
+
+  function commitEdit() {
+    const { index, draft } = editing;
+    if (draftProblems(draft).length) return;
+    const period = { from: draft.from, to: draft.to, days: [...draft.days], sites: draft.sites ? [...draft.sites] : null };
+    if (index >= 0) settings.freeTimes[index] = period;
+    else settings.freeTimes.push(period);
+    const at = index >= 0 ? index : settings.freeTimes.length - 1;
+    editing = null;
+    save();
+    stopEdit(at);
+  }
+
+  function deletePeriod(index) {
+    settings.freeTimes.splice(index, 1);
+    editing = null;
+    save();
+    stopEdit(-1);
+  }
+
+  let scopeCount = 0; // unique names for the radio buttons
+
+  /** Editor for `editing.draft`. Controls are updated in place so the focus stays where it is. */
+  function freeEditor() {
+    const d = editing.draft;
+    const isNew = editing.index < 0;
+    const li = el("li", { className: "free-item editing" });
+    const field = (labelKey, ...children) =>
+      el("div", { className: "free-field" }, el("span", { className: "free-label" }, t(labelKey)), ...children);
+
+    // Days, with shortcuts
+    const dayChips = DAY_ORDER.map((day) => {
+      const btn = chip(t(`day${day}`), false, () => {
+        d.days = d.days.includes(day) ? d.days.filter((x) => x !== day) : [...d.days, day];
+        update();
+      });
+      btn.dataset.day = day;
+      return btn;
+    });
+    const days = el("div", { className: "days", role: "group" }, ...dayChips);
+    days.setAttribute("aria-label", t("free.days"));
+    const preset = (key, list) => {
+      const btn = el("button", { type: "button", className: "preset", textContent: t(key) });
+      btn.addEventListener("click", () => {
+        d.days = [...list];
+        update();
+      });
+      return btn;
+    };
+    const presets = el(
+      "div",
+      { className: "presets" },
+      preset("free.everyDay", ALL_DAYS),
+      preset("free.workdays", [1, 2, 3, 4, 5]),
+      preset("free.weekend", [6, 0])
+    );
+
+    // Times
+    const fromSelect = el("select", { className: "time" });
+    const toSelect = el("select", { className: "time" });
+    fromSelect.setAttribute("aria-label", t("free.start"));
+    toSelect.setAttribute("aria-label", t("free.end"));
+    fromSelect.addEventListener("change", () => {
+      d.from = fromSelect.value;
+      update();
+    });
+    toSelect.addEventListener("change", () => {
+      d.to = toSelect.value;
+      update();
+    });
+    const allDay = el("input", { type: "checkbox" });
+    allDay.addEventListener("change", () => {
+      if (allDay.checked) {
+        editing.times = { from: d.from, to: d.to };
+        d.from = d.to = "00:00";
+      } else {
+        const back = editing.times && !isAllDay(editing.times) ? editing.times : NEW_FREE_TIME;
+        d.from = back.from;
+        d.to = back.to;
+      }
+      update();
+    });
+    const times = el(
+      "div",
+      { className: "times" },
+      el("span", { className: "time-pair" }, el("span", {}, t("free.from")), fromSelect),
+      el("span", { className: "time-pair" }, el("span", {}, t("free.to")), toSelect),
+      el("label", { className: "all-day" }, allDay, el("span", {}, t("free.allDay")))
+    );
+    const overnight = el("p", { className: "free-hint" });
+
+    // Sites
+    const name = `free-scope-${++scopeCount}`;
+    const radio = (value, key) => {
+      const input = el("input", { type: "radio", name, value });
+      input.addEventListener("change", () => {
+        if (!input.checked) return;
+        if (value === "all") {
+          editing.sites = d.sites;
+          d.sites = null;
+        } else {
+          d.sites = editing.sites ?? [];
+        }
+        update();
+      });
+      return el("label", { className: "radio" }, input, el("span", {}, t(key)));
+    };
+    const scopeAll = radio("all", "free.all");
+    const scopeSome = radio("some", "free.some");
+    const siteChips = SB.allSites(settings).map((site) => {
+      const btn = chip(site.name, false, () => {
+        d.sites = d.sites.includes(site.id) ? d.sites.filter((id) => id !== site.id) : [...d.sites, site.id];
+        update();
+      });
+      btn.dataset.id = site.id;
+      btn.classList.toggle("off", !site.enabled);
+      return btn;
+    });
+    const siteBox = el("div", { className: "free-sites", role: "group" }, ...siteChips);
+    siteBox.setAttribute("aria-label", t("free.some"));
+    const scopeLabel = el("span", { className: "free-label" }, t("free.appliesTo"), infoIcon("info.appliesTo"));
+
+    // Problems and buttons
+    const warn = el("p", { className: "free-warn" });
+    const done = el("button", { type: "button", className: "btn small", textContent: t(isNew ? "free.addDone" : "free.done") });
+    done.addEventListener("click", commitEdit);
+    const cancel = el("button", { type: "button", className: "btn small ghost", textContent: t("free.cancel") });
+    cancel.addEventListener("click", () => stopEdit(editing.index));
+    const actions = el("div", { className: "free-actions" });
+    if (!isNew) {
+      const del = el("button", { type: "button", className: "btn small danger", textContent: t("free.delete") });
+      del.addEventListener("click", () => deletePeriod(editing.index));
+      actions.append(del);
+    }
+    actions.append(el("span", { className: "spacer" }), el("span", { className: "free-buttons" }, cancel, done));
+
+    li.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") stopEdit(editing.index);
+    });
+    li.append(
+      field("free.days", days, presets),
+      field("free.time", times, overnight),
+      el("div", { className: "free-field" }, scopeLabel, el("div", { className: "scope" }, scopeAll, scopeSome), siteBox),
+      warn,
+      actions
+    );
+
+    function update() {
+      for (const btn of dayChips) btn.setAttribute("aria-pressed", String(d.days.includes(Number(btn.dataset.day))));
+      const whole = isAllDay(d);
+      allDay.checked = whole;
+      fillTimes(fromSelect, toSelect, d);
+      fromSelect.disabled = toSelect.disabled = whole;
+      const from = SB.parseTime(d.from);
+      const to = SB.parseTime(d.to);
+      overnight.hidden = whole || to === 0 || to > from;
+      overnight.textContent = t("free.overnight", { time: SB.formatTime(to) });
+      scopeAll.firstChild.checked = d.sites == null;
+      scopeSome.firstChild.checked = d.sites != null;
+      siteBox.hidden = d.sites == null;
+      for (const btn of siteChips) btn.setAttribute("aria-pressed", String(Boolean(d.sites?.includes(btn.dataset.id))));
+      const problems = draftProblems(d);
+      warn.textContent = problems.join(" ");
+      warn.hidden = !problems.length;
+      done.disabled = problems.length > 0;
+      renderWeek();
+    }
+    update();
+    return li;
+  }
+
+  $("add-free").addEventListener("click", () => startEdit(-1));
+
+  /** Week overview: one bar per day from 0 to 24 h, including the period being edited. */
+  function renderWeek() {
+    const week = $("free-week");
+    const others = settings.freeTimes.filter((_, i) => editing?.index !== i);
+    week.hidden = !others.length && !editing;
+    if (week.hidden) return;
+    const layers = [
+      ["some", SB.daySpans(others.filter((w) => w.sites?.length))],
+      ["all", SB.daySpans(others.filter((w) => w.sites == null))],
+      ["edit", SB.daySpans(editing ? [editing.draft] : [])],
+    ];
+    const now = new Date();
+    const rows = DAY_ORDER.map((day) => {
+      const track = el("div", { className: "week-track" });
+      for (const [kind, spans] of layers) {
+        for (const [a, b] of spans[day]) {
+          const seg = el("span", { className: `seg ${kind}` });
+          seg.style.left = `${(a / 1440) * 100}%`;
+          seg.style.width = `${((b - a) / 1440) * 100}%`;
+          seg.title = `${t(`day${day}`)} ${t("free.range", { from: SB.formatTime(a), to: SB.formatTime(b) })}`;
+          track.append(seg);
+        }
+      }
+      const today = day === now.getDay();
+      if (today) {
+        const marker = el("span", { className: "now" });
+        marker.style.left = `${((now.getHours() * 60 + now.getMinutes()) / 1440) * 100}%`;
+        track.append(marker);
+      }
+      return el("div", { className: `week-row${today ? " today" : ""}` }, el("span", { className: "week-day" }, t(`day${day}`)), track);
+    });
+    const ticks = el(
+      "div",
+      { className: "week-ticks" },
+      ...[0, 6, 12, 18, 24].map((h) => {
+        const tick = el("span", {}, SB.formatHour(h));
+        tick.style.left = `${(h / 24) * 100}%`;
+        return tick;
+      })
+    );
+    const legend = el("div", { className: "week-legend" });
+    for (const [kind, spans] of layers) {
+      if (!spans.some((list) => list.length)) continue;
+      const key = { all: "free.legendAll", some: "free.legendSome", edit: "free.legendEdit" }[kind];
+      legend.append(el("span", {}, el("i", { className: `swatch ${kind}` }), t(key)));
+    }
+    week.replaceChildren(...rows, el("div", { className: "week-row axis" }, el("span"), ticks), legend);
+  }
+
+  /** What is in effect right now (saved settings, sites that are turned on) – not the draft. */
+  function renderFreeStatus() {
+    const now = Date.now();
+    const sites = SB.enabledSites(saved);
+    const periodsOf = (site) => SB.freeTimesFor(saved.freeTimes, site.id);
+    const running = sites.map((s) => [s, SB.freeUntil(periodsOf(s), now)]).filter(([, end]) => end);
+    const until = (end) => SB.formatClock(end, now, { end: true });
+    let text;
+    if (running.length) {
+      const groups = new Map(); // end → site names
+      for (const [site, end] of running) groups.set(end, [...(groups.get(end) || []), site.name]);
+      text =
+        running.length === sites.length && groups.size === 1
+          ? t("free.now", { time: until(running[0][1]) })
+          : t("free.nowSites", {
+              list: [...groups].map(([end, names]) => t("free.siteUntil", { sites: names.join(", "), time: until(end) })).join("; "),
+            });
+    } else {
+      const starts = sites.map((s) => SB.nextFreeStart(periodsOf(s), now)).filter(Boolean);
+      text = starts.length
+        ? t("free.next", { time: SB.formatClock(Math.min(...starts), now) })
+        : t(saved.freeTimes.length ? "free.inactive" : "free.empty");
+    }
+    $("free-status").textContent = text;
+  }
 
   /* ---------- Unlocking and limits ---------- */
 
@@ -480,10 +813,9 @@
       unlockedUntil = state.settingsUnlockedUntil;
       // Show staged changes (e.g. after an aborted hold round) as the draft again
       settings = state.pendingSettings ? state.pendingSettings : state.settings;
-      I18N.setLang(settings.language);
       pendingReasons = state.pendingSettings ? SB.looseningReasons(saved, settings) : [];
     }
-    applyLanguage();
+    applyLocale();
     renderAll();
   }
 
@@ -494,6 +826,9 @@
     if (pendingReasons.length && isUnlocked()) save(); // unlocked in another tab
   });
   setInterval(renderProtect, 1000);
-  setInterval(renderFreeStatus, 30 * 1000);
+  setInterval(() => {
+    renderFreeStatus();
+    renderWeek(); // moves the "now" marker
+  }, 30 * 1000);
   reload();
 })();

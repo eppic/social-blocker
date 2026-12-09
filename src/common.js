@@ -15,6 +15,7 @@
     escalate: false, // every further unlock on the same day extends the hold time …
     escalateSeconds: 10, // … by this many seconds
     language: "auto", // auto (Firefox language) | en | de
+    timeFormat: "auto", // auto (from the language) | 24h | 12h (AM/PM)
     peekMotivation: true, // open the motivation card on unlocked sites every now and then …
     peekSeconds: 240, // … this long after it closed (also brings back a hidden widget)
     protectSettings: true, // loosening settings requires a hold round …
@@ -26,6 +27,7 @@
   });
 
   const BOOLEAN_KEYS = Object.freeze(["escalate", "peekMotivation", "protectSettings"]);
+  const TIME_FORMATS = Object.freeze(["auto", "24h", "12h"]);
 
   /** How long settings stay open for loosening after a hold round. */
   const SETTINGS_UNLOCK_MINUTES = 5;
@@ -192,6 +194,12 @@
     return m ? Number(m[1]) * 60 + Number(m[2]) : null;
   }
 
+  /** Minutes since midnight → "HH:MM" (1440 and more wrap around: 1440 → "00:00"). */
+  function timeString(minutes) {
+    const m = ((Math.round(minutes) % 1440) + 1440) % 1440;
+    return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+  }
+
   /** Turns stored or entered settings into a valid shape. */
   function normalizeSettings(raw) {
     const input = raw && typeof raw === "object" ? raw : {};
@@ -201,6 +209,7 @@
     for (const key of BOOLEAN_KEYS)
       out[key] = typeof input[key] === "boolean" ? input[key] : DEFAULT_SETTINGS[key];
     out.language = root.I18N.LANGUAGES.includes(input.language) ? input.language : DEFAULT_SETTINGS.language;
+    out.timeFormat = TIME_FORMATS.includes(input.timeFormat) ? input.timeFormat : DEFAULT_SETTINGS.timeFormat;
 
     out.customSites = [];
     const known = [...DEFAULT_SITES];
@@ -252,6 +261,24 @@
       }
     }
     return week;
+  }
+
+  /**
+   * Free minutes per weekday (index 0 = Sunday) as merged [start, end] pairs in minutes 0–1440,
+   * including the part of overnight periods that spills into the next day. Used for the week overview.
+   */
+  function daySpans(freeTimes) {
+    const week = coverage(freeTimes);
+    return Array.from({ length: 7 }, (_, day) => {
+      const spans = [];
+      for (let m = 0; m < 1440; m++) {
+        if (!week[day * 1440 + m]) continue;
+        const last = spans.at(-1);
+        if (last && last[1] === m) last[1] = m + 1;
+        else spans.push([m, m + 1]);
+      }
+      return spans;
+    });
   }
 
   function coversAll(outer, inner) {
@@ -388,10 +415,58 @@
     return hours ? `${hours}:${String(minutes).padStart(2, "0")}:${seconds}` : `${minutes}:${seconds}`;
   }
 
-  /** "22:00", "tomorrow 06:00" or "Sat 10:00". */
-  function formatClock(ts, now = Date.now()) {
-    const d = new Date(ts);
-    const time = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  /* ---------- Clock times: 24 h or AM/PM ---------- */
+
+  let hour12 = false;
+
+  /** "24h" or "12h". "auto": German → 24 h, otherwise what the browser's locale uses. */
+  function resolveTimeFormat(setting) {
+    if (setting === "24h" || setting === "12h") return setting;
+    if (root.I18N.lang === "de") return "24h";
+    try {
+      return new Intl.DateTimeFormat(undefined, { hour: "numeric" }).resolvedOptions().hour12 ? "12h" : "24h";
+    } catch {
+      return "24h";
+    }
+  }
+
+  /** Sets the format for formatTime/formatClock in this context (call after I18N.setLang). */
+  function setTimeFormat(setting) {
+    const format = resolveTimeFormat(setting);
+    hour12 = format === "12h";
+    return format;
+  }
+
+  /**
+   * Minutes since midnight (0–1440) as a clock time: "17:00" / "5:00 PM".
+   * 1440 is the end of the day: "24:00", or "midnight" with AM/PM (instead of the confusing "12:00 AM").
+   */
+  function formatTime(minutes) {
+    if (!hour12) return minutes === 1440 ? "24:00" : timeString(minutes);
+    if (minutes === 1440) return t("clock.midnight");
+    const m = ((minutes % 1440) + 1440) % 1440;
+    const h = Math.floor(m / 60);
+    return `${h % 12 || 12}:${String(m % 60).padStart(2, "0")} ${t(h < 12 ? "clock.am" : "clock.pm")}`;
+  }
+
+  /** Full hours for axis labels: "18" / "6 PM". */
+  function formatHour(hour) {
+    if (!hour12) return String(hour);
+    return `${hour % 12 || 12} ${t(hour % 24 < 12 ? "clock.am" : "clock.pm")}`;
+  }
+
+  /**
+   * "22:00", "tomorrow 06:00" or "Sat 10:00". With `end: true` midnight counts as the end of the
+   * previous day: "24:00" instead of "tomorrow 00:00".
+   */
+  function formatClock(ts, now = Date.now(), { end = false } = {}) {
+    let d = new Date(ts);
+    let minutes = d.getHours() * 60 + d.getMinutes();
+    if (end && minutes === 0) {
+      d = new Date(ts - 1);
+      minutes = 1440;
+    }
+    const time = formatTime(minutes);
     const today = new Date(now);
     const days = Math.round(
       (new Date(d.getFullYear(), d.getMonth(), d.getDate()) -
@@ -433,6 +508,8 @@
   root.SB = Object.freeze({
     DEFAULT_SETTINGS,
     LIMITS,
+    TIME_FORMATS,
+    MAX_FREE_TIMES,
     SETTINGS_UNLOCK_MINUTES,
     DEFAULT_SITES,
     DEFAULT_IDS,
@@ -449,12 +526,18 @@
     normalizeSettings,
     looseningReasons,
     parseTime,
+    timeString,
+    daySpans,
     freeTimesFor,
     freeUntil,
     nextFreeStart,
     makePromptSchedule,
     effectiveHoldSeconds,
     formatRemaining,
+    resolveTimeFormat,
+    setTimeFormat,
+    formatTime,
+    formatHour,
     formatClock,
     WIDGET_FINAL_MINUTES,
     widgetVisible,

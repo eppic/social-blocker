@@ -38,6 +38,7 @@
     }
     const lang = I18N.lang;
     I18N.setLang(state.settings.language);
+    SB.setTimeFormat(state.settings.timeFormat);
     if (ui && lang !== I18N.lang) unmount(); // language changed → rebuild the widget
     site = SB.siteForUrl(
       location.href,
@@ -201,7 +202,7 @@
     ui.time.textContent = text;
     ui.icon.textContent = isFree() ? "🌙" : "⏳";
     ui.info.textContent = isFree()
-      ? I18N.t("widget.free", { time: SB.formatClock(open.until), site: site.name })
+      ? I18N.t("widget.free", { time: SB.formatClock(open.until, now, { end: true }), site: site.name })
       : I18N.t("widget.left", { time: text, site: site.name });
     ui.root.classList.toggle("esb-urgent", left <= 60 * 1000);
     if (hiddenAt && visible(now)) {

@@ -51,6 +51,7 @@
   let gate = null; // daily limit, cooldown, hold time for this site (from the background)
   let cooldownTimer = 0;
   let pending = []; // reasons of the staged changes (only ?mode=settings)
+  let freeSkipped = 0; // end of the free time this site was locked early in (0 = none)
   let DEV = false; // loaded temporarily (about:debugging, web-ext run): Tab jumps to the last 5 seconds
   const stat = (kind) => !SETTINGS_MODE && sendQuietly({ type: "stat", kind });
 
@@ -381,12 +382,18 @@
       return;
     }
     const parts = [];
+    // Free time is running, but "Lock now" ended it early for this site – say so, otherwise it looks broken.
+    const skipped =
+      freeSkipped > Date.now()
+        ? I18N.t("gate.freeSkipped", { time: SB.formatClock(freeSkipped, Date.now(), { end: true }), site: site.name })
+        : "";
+    if (skipped) parts.push(skipped);
     if (gate.limit) parts.push(I18N.t("gate.used", { count: gate.count, limit: gate.limit }));
     if (gate.holdSeconds > CONFIG.holdSeconds) parts.push(I18N.t("gate.hold", { n: gate.holdSeconds }));
 
     if (gate.blocked === "limit") {
       box.classList.add("stop");
-      I18N.render(box, I18N.t("gate.limit", { site: site.name, n: gate.count }));
+      I18N.render(box, [I18N.t("gate.limit", { site: site.name, n: gate.count }), skipped].join(" ").trim());
       box.hidden = false;
       yes.hidden = true;
       return;
@@ -425,6 +432,7 @@
   function applyState(state) {
     CONFIG = state ? state.settings : SB.DEFAULT_SETTINGS;
     gate = SETTINGS_MODE || !state ? null : state.gates[site.id] || null;
+    freeSkipped = (!SETTINGS_MODE && state?.freeSkipped?.[site.id]) || 0;
     pending = SETTINGS_MODE && state?.pendingSettings ? SB.looseningReasons(CONFIG, state.pendingSettings) : [];
     const holdSeconds = SETTINGS_MODE ? CONFIG.settingsHoldSeconds : gate ? gate.holdSeconds : CONFIG.holdSeconds;
     HOLD_MS = holdSeconds * 1000;
@@ -435,6 +443,7 @@
   async function init() {
     const state = await send({ type: "getState" }).catch(() => null);
     I18N.setLang(state ? state.settings.language : "auto");
+    SB.setTimeFormat(state ? state.settings.timeFormat : "auto");
     I18N.apply();
     const sites = state ? state.sites : SB.allSites();
     if (SETTINGS_MODE) {

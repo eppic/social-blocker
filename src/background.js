@@ -308,9 +308,12 @@ const handlers = {
     const open = {};
     const hidden = {}; // siteId -> when the widget was hidden during the current open period
     const gates = {};
+    const freeSkipped = {}; // siteId -> end of the free time that was ended early with "Lock now"
     for (const site of sites) {
       const state = openState(site.id, now);
       if (state) open[site.id] = state;
+      const freeEnd = siteFreeEnd(site.id, now);
+      if (freeEnd > now && freeSkips[site.id] === freeEnd) freeSkipped[site.id] = freeEnd;
       const h = hiddenWidgets[site.id];
       if (state && h?.until === state.until) hidden[site.id] = h.at;
       gates[site.id] = gate(site.id, now);
@@ -321,6 +324,7 @@ const handlers = {
       open,
       hidden,
       gates,
+      freeSkipped,
       nextFree: nextFreeStart(now),
       settingsUnlockedUntil: settingsUnlockedUntil > now ? settingsUnlockedUntil : 0,
       pendingSettings,

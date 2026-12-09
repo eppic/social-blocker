@@ -72,9 +72,18 @@
     </section>
 
     <section class="card" id="card-free" aria-labelledby="h-free">
-      <h2 id="h-free"><span data-i18n="free.h"></span><span data-info="info.free"></span></h2>
+      <div class="card-head">
+        <h2 id="h-free"><span data-i18n="free.h"></span><span data-info="info.free"></span></h2>
+        <div class="segmented" id="time-format" role="group" data-i18n-attr="aria-label:free.format">
+          <button type="button" data-format="24h" data-i18n="free.format24"></button>
+          <button type="button" data-format="12h" data-i18n="free.format12"></button>
+        </div>
+      </div>
       <p class="hint" data-i18n="free.hint"></p>
-      <p class="free-status" id="free-status"></p>
+      <p class="free-status" id="free-status" role="status"></p>
+      <p class="free-note" id="free-note" data-i18n="free.pendingNote" hidden></p>
+      <!-- Week overview of the periods below (visual only, the list has the same information) -->
+      <div class="week" id="free-week" aria-hidden="true" hidden></div>
       <ul class="free-list" id="free-list"></ul>
       <button type="button" class="btn ghost" id="add-free" data-i18n="free.add"></button>
     </section>

@@ -50,9 +50,11 @@
       li.classList.toggle("is-free", isOpen && open.reason === "free");
       status.textContent = isOpen
         ? open.reason === "free"
-          ? I18N.t("popup.free", { time: SB.formatClock(open.until, now) })
+          ? I18N.t("popup.free", { time: SB.formatClock(open.until, now, { end: true }) })
           : I18N.t("popup.open", { time: SB.formatRemaining(open.until - now) })
-        : lockedText(state.gates[site.id], now);
+        : state.freeSkipped?.[site.id] > now
+          ? I18N.t("popup.skipped", { time: SB.formatClock(state.freeSkipped[site.id], now, { end: true }) })
+          : lockedText(state.gates[site.id], now);
       lock.hidden = !isOpen;
     }
     $("empty").hidden = enabled.length > 0;
@@ -76,6 +78,7 @@
     state = await browser.runtime.sendMessage({ type: "getState" });
     const lang = I18N.lang;
     I18N.setLang(state.settings.language);
+    SB.setTimeFormat(state.settings.timeFormat);
     if (lang !== I18N.lang || !filled) {
       // The language is only known now: redo static texts, rows and quote
       I18N.apply();

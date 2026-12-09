@@ -245,6 +245,76 @@ test("Free time: periods, past midnight, whole day, weekdays", () => {
   assert.equal(SB.formatClock(at(10, 10), at(5, 21)), "Sa 10:00");
 });
 
+test("Clock times: 24 h or AM/PM, midnight as the end of the day", () => {
+  const at = (d, h, m = 0) => new Date(2026, 0, d, h, m).getTime(); // 2026-01-05 is a Monday
+  assert.equal(SB.DEFAULT_SETTINGS.timeFormat, "auto");
+  assert.deepEqual([...SB.TIME_FORMATS], ["auto", "24h", "12h"]);
+  assert.equal(SB.normalizeSettings({ timeFormat: "12h" }).timeFormat, "12h");
+  assert.equal(SB.normalizeSettings({ timeFormat: "13h" }).timeFormat, "auto");
+  assert.equal(SB.resolveTimeFormat("auto"), "24h"); // German → 24 h
+  assert.deepEqual(plain(SB.looseningReasons(SB.normalizeSettings({}), SB.normalizeSettings({ timeFormat: "12h" }))), []);
+  assert.equal(SB.timeString(17 * 60), "17:00");
+  assert.equal(SB.timeString(1440), "00:00");
+  assert.equal(SB.timeString(1440 + 75), "01:15");
+
+  try {
+    assert.equal(SB.setTimeFormat("24h"), "24h");
+    assert.equal(SB.formatTime(0), "00:00");
+    assert.equal(SB.formatTime(17 * 60 + 5), "17:05");
+    assert.equal(SB.formatTime(1440), "24:00");
+    assert.equal(SB.formatHour(18), "18");
+    // the end of free time at midnight is "24:00", not "tomorrow 00:00"; a start at midnight stays "00:00"
+    assert.equal(SB.formatClock(at(6, 0), at(5, 21), { end: true }), "24:00");
+    assert.equal(SB.formatClock(at(6, 0), at(5, 21)), "morgen 00:00");
+    assert.equal(SB.formatClock(at(7, 0), at(5, 21), { end: true }), "morgen 24:00");
+    assert.equal(SB.formatClock(at(5, 22), at(5, 21), { end: true }), "22:00");
+
+    assert.equal(SB.setTimeFormat("12h"), "12h");
+    assert.equal(SB.formatTime(0), "12:00 AM");
+    assert.equal(SB.formatTime(9 * 60 + 30), "9:30 AM");
+    assert.equal(SB.formatTime(12 * 60), "12:00 PM");
+    assert.equal(SB.formatTime(17 * 60), "5:00 PM");
+    assert.equal(SB.formatTime(1440), "Mitternacht");
+    assert.equal(SB.formatHour(0), "12 AM");
+    assert.equal(SB.formatHour(18), "6 PM");
+    assert.equal(SB.formatHour(24), "12 AM");
+    assert.equal(SB.formatClock(at(6, 0), at(5, 21), { end: true }), "Mitternacht");
+    assert.equal(SB.formatClock(at(10, 17), at(5, 21)), "Sa 5:00 PM");
+    I18N.setLang("en");
+    assert.equal(SB.formatClock(at(6, 0), at(5, 21), { end: true }), "midnight");
+    assert.equal(SB.formatClock(at(6, 6, 5), at(5, 21)), "tomorrow 6:05 AM");
+  } finally {
+    I18N.setLang("de");
+    SB.setTimeFormat("24h");
+  }
+});
+
+test("Week overview: spans per day, overnight periods spill into the next day", () => {
+  const spans = (times) => plain(SB.daySpans(times));
+  // Mon–Fri 17:00–24:00 (stored as "00:00") + Sat/Sun all day
+  const mixed = spans([
+    { from: "17:00", to: "00:00", days: [1, 2, 3, 4, 5] },
+    { from: "00:00", to: "00:00", days: [0, 6] },
+  ]);
+  assert.deepEqual(mixed[1], [[1020, 1440]]);
+  assert.deepEqual(mixed[5], [[1020, 1440]]);
+  assert.deepEqual(mixed[6], [[0, 1440]]);
+  assert.deepEqual(mixed[0], [[0, 1440]]);
+  // Saturday 22:00–02:00 runs into Sunday; overlapping periods are merged
+  const night = spans([
+    { from: "22:00", to: "02:00", days: [6] },
+    { from: "01:00", to: "03:00", days: [0] },
+    { from: "08:00", to: "09:00", days: [0] },
+  ]);
+  assert.deepEqual(night[6], [[1320, 1440]]);
+  assert.deepEqual(night[0], [[0, 180], [480, 540]]);
+  assert.deepEqual(night[1], []);
+  // the same times on consecutive days: until 24:00 on the day, then the next day from 00:00 to the end
+  const twoDays = SB.normalizeSettings({ freeTimes: [{ from: "17:00", to: "00:00", days: [5] }, { from: "00:00", to: "00:00", days: [6] }] });
+  const at = (d, h, m = 0) => new Date(2026, 0, d, h, m).getTime();
+  assert.equal(SB.freeUntil(twoDays.freeTimes, at(9, 18)), at(11, 0)); // Friday evening → end of Saturday
+});
+
 test("Motivation scenes have uniquely replaceable IDs", () => {
   assert.ok(Motivation.SCENES.length >= 6);
   for (const scene of Motivation.SCENES) {
@@ -603,6 +673,8 @@ test("Background: free time opens everything and blocks again afterwards", async
   assert.ok(await blocks("https://www.youtube.com/"));
   assert.ok(!(await blocks("https://www.reddit.com/")));
   assert.deepEqual(fake.updates.map((u) => u.id), [1]);
+  // the block page and popup learn why YouTube is blocked during free time
+  assert.deepEqual(plain((await send({ type: "getState" })).freeSkipped), { youtube: at(5, 22) });
 
   // end of free time: open tabs back to the block page, alarm on next Monday
   clock.now = at(5, 22);
@@ -611,6 +683,7 @@ test("Background: free time opens everything and blocks again afterwards", async
   assert.equal(fake.alarms.get("free"), at(12, 20));
   assert.ok(await blocks("https://www.reddit.com/"));
   assert.deepEqual(plain(store.freeSkips), {});
+  assert.deepEqual(plain((await send({ type: "getState" })).freeSkipped), {});
 
   // an unlock lasting beyond the end of free time stays valid
   clock.now = at(12, 21, 50);

@@ -248,30 +248,78 @@ try {
     assert.deepEqual(s.disabledSites, []);
   });
 
-  await step("Free time for Reddit only, starting now", async () => {
+  await step("Free time for Reddit only, starting now – editor, 24 h / AM/PM", async () => {
     await go(`${BASE}options.html`);
+    const pressedFormat = () => page.evaluate(() => document.querySelector('#time-format [aria-pressed="true"]')?.dataset.format);
+    assert.equal(await pressedFormat(), "24h"); // German → 24 h
+    assert.equal(await text("#free-status"), "Noch keine Freizeit eingestellt.");
     await click("#add-free");
-    await sleep(400);
-    const now = new Date();
+    await sleep(300);
+    assert.equal(await page.evaluate(() => document.querySelectorAll("#free-list .editing").length), 1);
+    assert.equal(await prop("#add-free", "hidden"), true);
+    // times on the 15-minute grid: from an hour ago until 90 minutes from now
+    const grid = new Date();
+    grid.setMinutes(Math.floor(grid.getMinutes() / 15) * 15, 0, 0);
     const hm = (d) => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-    const from = hm(new Date(now.getTime() - 60 * 60 * 1000));
-    const to = hm(new Date(now.getTime() + 60 * 60 * 1000));
-    await page.evaluate(
+    const from = hm(new Date(grid.getTime() - 60 * 60 * 1000));
+    const to = hm(new Date(grid.getTime() + 90 * 60 * 1000));
+    const labels = await page.evaluate(
       ([a, b]) => {
-        const inputs = document.querySelectorAll("#free-list input.time");
-        inputs[0].value = a;
-        inputs[0].dispatchEvent(new Event("change", { bubbles: true }));
-        inputs[1].value = b;
-        inputs[1].dispatchEvent(new Event("change", { bubbles: true }));
+        const [start, end] = document.querySelectorAll("#free-list .editing select.time");
+        start.value = a;
+        start.dispatchEvent(new Event("change", { bubbles: true }));
+        end.value = b;
+        end.dispatchEvent(new Event("change", { bubbles: true }));
+        const label = (value) => [...end.options].find((o) => o.value === value).textContent;
+        return { start: start.value, end: end.value, midnight: label("00:00") };
       },
       [from, to]
     );
-    await sleep(300);
-    // click the "Reddit" chip in the row → applies to Reddit only
-    await clickText("#free-list .free-sites .day", "Reddit");
-    await sleep(500);
+    assert.deepEqual([labels.start, labels.end], [from, to]);
+    assert.equal(labels.midnight, "24:00");
+    // switch to AM/PM: the editor keeps its draft, midnight is spelled out
+    await click('#time-format [data-format="12h"]');
+    await sleep(400);
+    assert.equal(await pressedFormat(), "12h");
+    assert.equal((await state()).settings.timeFormat, "12h");
+    const ampm = await page.evaluate(() => {
+      const [start, end] = document.querySelectorAll("#free-list .editing select.time");
+      return { start: start.selectedOptions[0].textContent, midnight: [...end.options].find((o) => o.value === "00:00").textContent };
+    });
+    assert.match(ampm.start, /^\d{1,2}:\d\d (AM|PM)/);
+    assert.equal(ampm.midnight, "12:00 AM (Mitternacht)");
+    await page.evaluate(() => document.querySelector("#free-list .editing").scrollIntoView({ block: "center" }));
+    await page.screenshot({ path: path.join(SHOTS, "04a-freizeit-editor-ampm.png") });
+    await click('#time-format [data-format="24h"]');
+    await sleep(400);
+    assert.equal(await pressedFormat(), "24h");
+    // only selected sites: nothing picked yet → "Done" is disabled
+    await page.evaluate(() => document.querySelector('#free-list .editing input[type=radio][value="some"]').click());
+    await sleep(200);
+    const doneButton = "#free-list .editing .free-buttons .btn:last-child";
+    assert.equal(await prop(doneButton, "disabled"), true);
+    assert.equal(await text("#free-list .editing .free-warn"), "Wähl mindestens eine Seite.");
+    await clickText("#free-list .editing .free-sites .day", "Reddit");
+    await sleep(200);
+    assert.equal(await prop(doneButton, "disabled"), false);
+    assert.equal(await text(doneButton), "Hinzufügen");
+    await click(doneButton);
+    await sleep(600);
     const s = (await state()).settings;
     assert.deepEqual(s.freeTimes.map((w) => [w.from, w.to, w.sites]), [[from, to, ["reddit"]]]);
+    assert.equal(await page.evaluate(() => document.querySelectorAll("#free-list .editing").length), 0);
+    assert.equal(await text("#free-list .free-item .free-for"), "Reddit");
+    assert.match(await text("#free-list .free-item .free-when"), /^Täglich \d\d:\d\d – /);
+    assert.match(await text("#free-status"), /^🌙 Gerade läuft Freizeit für Reddit bis \d\d:\d\d\.$/);
+    assert.equal(await prop("#free-week", "hidden"), false);
+    assert.ok(await page.evaluate(() => document.querySelectorAll("#free-week .seg.some").length >= 7));
+    // Edit + Cancel changes nothing
+    await click("#free-list .free-item .edit");
+    await sleep(300);
+    await clickText("#free-list .editing .preset", "Mo–Fr");
+    await clickText("#free-list .editing .free-actions .btn", "Abbrechen");
+    await sleep(400);
+    assert.deepEqual((await state()).settings.freeTimes[0].days, [0, 1, 2, 3, 4, 5, 6]);
     await go(`${BASE}options.html`);
     await shot("04-einstellungen-freizeit");
   });
@@ -472,10 +520,11 @@ try {
     const now = new Date();
     const hm = (d) => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
     const to = hm(new Date(now.getTime() + 3 * 60 * 1000)); // shorter free time = tightening, no hold round
-    await page.evaluate((b) => {
-      const input = document.querySelectorAll("#free-list input.time")[1];
-      input.value = b;
-      input.dispatchEvent(new Event("change", { bubbles: true }));
+    // not on the 15-minute grid of the editor → save directly as the settings page would
+    await page.evaluate(async (b) => {
+      const { settings } = await browser.runtime.sendMessage({ type: "getState" });
+      settings.freeTimes[0].to = b;
+      await browser.runtime.sendMessage({ type: "saveSettings", settings });
     }, to);
     await sleep(500);
     assert.equal((await state()).settings.freeTimes[0].to, to);
