@@ -46,20 +46,47 @@
 #esb-root .esb-pill,
 #esb-root .esb-card { pointer-events: auto; }
 
+#esb-root.esb-hidden { display: none; } /* hidden with the X, or free time before its last minutes */
+
 #esb-root .esb-pill {
   display: inline-flex;
-  align-items: center;
-  gap: 8px;
+  align-items: stretch;
   margin: 0;
-  padding: 8px 14px;
+  padding: 0;
   border: 1px solid rgba(255, 255, 255, 0.16);
   border-radius: 999px;
   background: rgba(15, 23, 42, 0.9);
   box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.7);
   font: 600 13px/1.2 system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif;
   color: #f1f5f9;
+}
+#esb-root .esb-toggle,
+#esb-root .esb-hide {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
   cursor: pointer;
 }
+#esb-root .esb-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 4px 8px 14px;
+  font: 600 13px/1.2 system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif;
+}
+#esb-root .esb-hide {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 34px; /* big enough to tap */
+  padding: 0 12px 0 6px;
+  font: 400 20px/1 system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif;
+  color: #64748b;
+}
+#esb-root .esb-hide:hover,
+#esb-root .esb-hide:focus-visible { color: #e2e8f0; }
 #esb-root .esb-icon { font-size: 14px; }
 #esb-root .esb-time { font-weight: 800; font-variant-numeric: tabular-nums; }
 #esb-root .esb-site { font-weight: 600; color: #94a3b8; }
@@ -70,6 +97,9 @@
   animation: esb-pulse 1s ease-in-out infinite;
 }
 #esb-root.esb-urgent .esb-site { color: #fee2e2; }
+#esb-root.esb-urgent .esb-hide { color: #fca5a5; }
+#esb-root.esb-urgent .esb-hide:hover,
+#esb-root.esb-urgent .esb-hide:focus-visible { color: #fff; }
 
 #esb-root .esb-card {
   display: block;

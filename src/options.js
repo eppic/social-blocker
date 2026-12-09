@@ -10,7 +10,7 @@
   const { t } = I18N;
   const NUMBER_KEYS = Object.keys(SB.LIMITS);
   const BOOLEAN_KEYS = [...document.querySelectorAll("[data-bool]")].map((input) => input.dataset.bool);
-  const RESET_KEYS = ["holdSeconds", "unlockMinutes", "promptSeconds", "minPrompts", "maxPrompts", "peekMotivation"];
+  const RESET_KEYS = ["holdSeconds", "unlockMinutes", "promptSeconds", "minPrompts", "maxPrompts", "peekMotivation", "peekSeconds"];
   const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0]; // Monday first
   const NEW_FREE_TIME = { from: "20:00", to: "23:00", days: [0, 1, 2, 3, 4, 5, 6], sites: null };
   const MAX_FREE_TIMES = 20;
@@ -437,6 +437,8 @@
     $("language").value = settings.language;
     $("escalateSeconds").disabled = !settings.escalate;
     document.querySelector(".escalate-field").classList.toggle("off", !settings.escalate);
+    $("peekSeconds").disabled = !settings.peekMotivation;
+    document.querySelector(".peek-field").classList.toggle("off", !settings.peekMotivation);
     // Not all confirmations fit into a short hold time.
     const fits = SB.makePromptSchedule({ ...settings, minPrompts: settings.maxPrompts }).length;
     const hint = $("prompt-hint");

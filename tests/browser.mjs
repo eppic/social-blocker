@@ -74,6 +74,13 @@ try {
   // Only page.evaluate and mouse actions: element handles get lost when switching web <-> extension.
   const text = (sel) => page.evaluate((s) => document.querySelector(s)?.textContent.trim() ?? null, sel);
   const prop = (sel, name) => page.evaluate((s, n) => document.querySelector(s)?.[n], sel, name);
+  const widgetHas = (cls) => page.evaluate((c) => document.getElementById("esb-root")?.classList.contains(c) ?? null, cls);
+  /** Real mouse click on the widget's X. */
+  async function hideWidget() {
+    const x = await center("#esb-root .esb-hide");
+    await page.mouse.click(x.x, x.y);
+    await sleep(500);
+  }
   const click = (sel) => page.evaluate((s) => document.querySelector(s).click(), sel);
   const clickText = (sel, label) =>
     page.evaluate((s, l) => [...document.querySelectorAll(s)].find((el) => el.textContent === l).click(), sel, label);
@@ -92,6 +99,15 @@ try {
     }
     throw new Error(`${sel} not found on ${await href()}`);
   }
+  async function waitUntil(check, ms, what) {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+      if (await check().catch(() => false)) return;
+      await sleep(250);
+    }
+    throw new Error(`timed out after ${ms} ms: ${what}`);
+  }
+  const widgetBack = (ms) => waitUntil(async () => (await widgetHas("esb-hidden")) === false, ms, "widget back");
   // page.url() stays put on redirects to moz-extension pages → read location.href.
   const href = () => page.evaluate(() => location.href).catch(() => "");
   const go = async (url) => {
@@ -260,11 +276,12 @@ try {
     await shot("04-einstellungen-freizeit");
   });
 
-  await step("Reddit is open during free time, widget collapsed with 🌙", async () => {
+  await step("Reddit is open during free time, widget hidden (not in the last 5 minutes yet)", async () => {
     await go("http://www.reddit.com/r/de");
     assert.ok((await href()).startsWith("http://www.reddit.com/"), (await href()));
     await waitFor("#esb-root");
-    assert.equal(await page.evaluate(() => document.getElementById("esb-root").classList.contains("esb-collapsed")), true);
+    assert.equal(await widgetHas("esb-hidden"), true);
+    assert.equal(await widgetHas("esb-collapsed"), true);
     assert.equal(await text("#esb-root .esb-icon"), "🌙");
     await shot("05-reddit-freizeit");
     // YouTube stays blocked
@@ -292,7 +309,7 @@ try {
     assert.equal(await prop("#dailyLimit", "value"), "2");
   });
 
-  await step("Unlock YouTube (10 s), widget opens, increasing hold time is 25 s afterwards", async () => {
+  await step("Unlock YouTube (10 s), widget opens, X hides it, increasing hold time is 25 s afterwards", async () => {
     await go("http://www.youtube.com/");
     assert.equal(await text("#gate"), "Heute 0 von 2 Freischaltungen genutzt.");
     const result = await holdThrough(30);
@@ -303,19 +320,55 @@ try {
     await waitFor("#esb-root");
     assert.equal(await page.evaluate(() => document.getElementById("esb-root").classList.contains("esb-collapsed")), false);
     assert.equal(await text("#esb-root .esb-icon"), "⏳");
+    assert.equal(await widgetHas("esb-hidden"), false);
     await shot("06-youtube-offen-widget");
+    // the X hides the widget, also after reloading the page
+    await hideWidget();
+    assert.equal(await widgetHas("esb-hidden"), true);
+    await go("http://www.youtube.com/");
+    await waitFor("#esb-root");
+    assert.equal(await widgetHas("esb-hidden"), true);
+    assert.equal(await widgetHas("esb-collapsed"), true);
     const g = (await state()).gates.youtube;
     assert.deepEqual([g.count, g.remaining, g.holdSeconds], [1, 1, 25]);
   });
 
-  await step("Auto-open motivation off: widget stays collapsed", async () => {
+  await step("Card every 10 s brings the hidden widget back, middle click hides it too", async () => {
+    await go(`${BASE}options.html`);
+    assert.equal(await prop("#peekSeconds", "value"), "240");
+    await setNumber("peekSeconds", 10);
+    assert.equal((await state()).settings.peekSeconds, 10);
+    // hidden in the previous step → back with the card 10 s after hiding, page loads don't matter
+    await go("http://www.youtube.com/");
+    await waitFor("#esb-root");
+    await widgetBack(12000);
+    assert.equal(await widgetHas("esb-collapsed"), false);
+    // hide again on the same page: stays away for a while, then comes back with the card
+    await hideWidget();
+    assert.equal(await widgetHas("esb-hidden"), true);
+    await sleep(6000);
+    assert.equal(await widgetHas("esb-hidden"), true);
+    await widgetBack(7000);
+    assert.equal(await widgetHas("esb-collapsed"), false);
+    await shot("06b-youtube-widget-zurueck");
+    // a middle click on the widget hides it just like the X
+    const pill = await center("#esb-root .esb-time");
+    await page.mouse.click(pill.x, pill.y, { button: "middle" });
+    await sleep(500);
+    assert.equal(await widgetHas("esb-hidden"), true);
+  });
+
+  await step("Auto-open motivation off: the hidden widget stays away", async () => {
     await go(`${BASE}options.html`);
     await click("#peekMotivation");
     await sleep(300);
     assert.equal((await state()).settings.peekMotivation, false);
+    assert.equal(await prop("#peekSeconds", "disabled"), true);
     await go("http://www.youtube.com/");
     await waitFor("#esb-root");
-    assert.equal(await page.evaluate(() => document.getElementById("esb-root").classList.contains("esb-collapsed")), true);
+    await sleep(11000); // longer than the 10 s interval
+    assert.equal(await widgetHas("esb-hidden"), true);
+    assert.equal(await widgetHas("esb-collapsed"), true);
   });
 
   await step("Lock now → second unlock with 25 s → daily limit reached", async () => {
@@ -332,6 +385,7 @@ try {
     assert.match(await text("#done-lead"), /letzte Freischaltung für heute/);
     await sleep(4200);
     await waitFor("#esb-root .esb-lock");
+    assert.equal(await widgetHas("esb-hidden"), false, "a new unlock shows the widget again");
     await click("#esb-root .esb-lock");
     await sleep(1200);
     assert.ok((await href()).startsWith(`${BASE}blocked.html?site=youtube`), (await href()));
@@ -411,6 +465,31 @@ try {
     await go(`${BASE}options.html`);
     assert.deepEqual(await links(), expected);
     assert.equal(await page.evaluate(() => document.querySelector(".sub a").href), "https://eppic.github.io/social-blocker/");
+  });
+
+  await step("Last 5 minutes of free time: Reddit widget shows up, X hides it", async () => {
+    await go(`${BASE}options.html`);
+    const now = new Date();
+    const hm = (d) => `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+    const to = hm(new Date(now.getTime() + 3 * 60 * 1000)); // shorter free time = tightening, no hold round
+    await page.evaluate((b) => {
+      const input = document.querySelectorAll("#free-list input.time")[1];
+      input.value = b;
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    }, to);
+    await sleep(500);
+    assert.equal((await state()).settings.freeTimes[0].to, to);
+    await go("http://www.reddit.com/r/de");
+    await waitFor("#esb-root");
+    assert.equal(await widgetHas("esb-hidden"), false);
+    assert.equal(await widgetHas("esb-collapsed"), true);
+    assert.equal(await text("#esb-root .esb-icon"), "🌙");
+    await page.screenshot({ path: path.join(SHOTS, "12-reddit-freizeit-ende.png") });
+    await hideWidget();
+    assert.equal(await widgetHas("esb-hidden"), true);
+    await go("http://www.reddit.com/r/de");
+    await waitFor("#esb-root");
+    assert.equal(await widgetHas("esb-hidden"), true);
   });
 
   await go(`${BASE}options.html`);

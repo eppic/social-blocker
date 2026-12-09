@@ -15,7 +15,8 @@
     escalate: false, // every further unlock on the same day extends the hold time …
     escalateSeconds: 10, // … by this many seconds
     language: "auto", // auto (Firefox language) | en | de
-    peekMotivation: true, // open the motivation card on unlocked sites every now and then
+    peekMotivation: true, // open the motivation card on unlocked sites every now and then …
+    peekSeconds: 240, // … this long after it closed (also brings back a hidden widget)
     protectSettings: true, // loosening settings requires a hold round …
     settingsHoldSeconds: 30, // … that lasts this long
     disabledSites: Object.freeze([]), // IDs of sites that are turned off
@@ -39,6 +40,7 @@
     dailyLimit: [0, 50],
     cooldownMinutes: [0, 240],
     escalateSeconds: [1, 120],
+    peekSeconds: [10, 3600],
     settingsHoldSeconds: [10, 600],
   });
 
@@ -401,6 +403,23 @@
     return `${t(`day${d.getDay()}`)} ${time}`;
   }
 
+  /** In the last minutes of an open period the widget comes back, even during free time or after hiding it. */
+  const WIDGET_FINAL_MINUTES = 5;
+
+  /**
+   * Should the widget with the time left be visible on an open site? `open` = { until, reason },
+   * `hiddenAt` = when the user hid it during this open period (0 = not hidden),
+   * `peekMs` = the motivation card brings it back this long after hiding (0 = never, e.g. turned off).
+   * Free time: only in the last minutes. Hidden: until the card comes back or the last minutes begin.
+   */
+  function widgetVisible(open, hiddenAt, peekMs = 0, now = Date.now()) {
+    const final = open.until - WIDGET_FINAL_MINUTES * 60 * 1000;
+    if (open.reason === "free" && now < final) return false;
+    if (!hiddenAt) return true;
+    if (hiddenAt < final && now >= final) return true;
+    return open.reason !== "free" && peekMs > 0 && now >= hiddenAt + peekMs;
+  }
+
   function blockedPageUrl(siteId, targetUrl) {
     const query = new URLSearchParams({ site: siteId, url: targetUrl });
     return `${browser.runtime.getURL("src/blocked.html")}?${query}`;
@@ -437,6 +456,8 @@
     effectiveHoldSeconds,
     formatRemaining,
     formatClock,
+    WIDGET_FINAL_MINUTES,
+    widgetVisible,
     blockedPageUrl,
     todayKey,
   });

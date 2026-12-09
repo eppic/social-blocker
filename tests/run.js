@@ -105,6 +105,42 @@ test("Remaining time is formatted", () => {
   assert.equal(SB.formatRemaining(2 * 3600 * 1000 + 5 * 60 * 1000 + 7000), "2:05:07");
 });
 
+test("Widget: free time only in the last 5 minutes, hidden until the card comes back or the last 5 minutes", () => {
+  const MIN = 60 * 1000;
+  const until = 100 * MIN;
+  const unlock = { until, reason: "unlock" };
+  const free = { until, reason: "free" };
+  const peek = 4 * MIN;
+  const visible = (open, hiddenAt, peekMs, now) => SB.widgetVisible(open, hiddenAt, peekMs, now);
+  assert.equal(SB.WIDGET_FINAL_MINUTES, 5);
+  assert.equal(SB.DEFAULT_SETTINGS.peekSeconds, 240);
+  // unlock: always visible unless hidden
+  assert.equal(visible(unlock, 0, 0, 10 * MIN), true);
+  assert.equal(visible(unlock, 0, peek, 99 * MIN), true);
+  // free time: only in the last 5 minutes
+  assert.equal(visible(free, 0, 0, 10 * MIN), false);
+  assert.equal(visible(free, 0, 0, 95 * MIN - 1), false);
+  assert.equal(visible(free, 0, 0, 95 * MIN), true);
+  // hidden before the last 5 minutes, without the card: back once they begin
+  for (const open of [unlock, free]) {
+    assert.equal(visible(open, 20 * MIN, 0, 30 * MIN), false, open.reason);
+    assert.equal(visible(open, 20 * MIN, 0, 95 * MIN - 1), false, open.reason);
+    assert.equal(visible(open, 20 * MIN, 0, 95 * MIN), true, open.reason);
+    // hidden during the last 5 minutes: stays hidden
+    assert.equal(visible(open, 96 * MIN, 0, 96 * MIN), false, open.reason);
+    assert.equal(visible(open, 96 * MIN, 0, 99 * MIN), false, open.reason);
+  }
+  // with the card: back `peek` after hiding, also within the last 5 minutes
+  assert.equal(visible(unlock, 20 * MIN, peek, 24 * MIN - 1), false);
+  assert.equal(visible(unlock, 20 * MIN, peek, 24 * MIN), true);
+  assert.equal(visible(unlock, 95 * MIN, peek, 98 * MIN), false);
+  assert.equal(visible(unlock, 95 * MIN, peek, 99 * MIN), true);
+  // never a card during free time
+  assert.equal(visible(free, 96 * MIN, peek, 99 * MIN + 59999), false);
+  // unlock shorter than 5 minutes: hiding sticks right away
+  assert.equal(visible({ until: 3 * MIN, reason: "unlock" }, 1 * MIN, 0, 2 * MIN), false);
+});
+
 test("Domains are parsed from input and validated", () => {
   const ok = {
     "tiktok.com": "tiktok.com",
@@ -434,6 +470,41 @@ test("Background: manual lock, enforce and stats", async () => {
   assert.equal(today.unlocked, 1);
   assert.equal(Object.keys(store.stats).length, 1);
   assert.equal(fake.onMessage({ type: "toString" }, {}), undefined);
+});
+
+test("Background: widget hidden per site and open period, shown again by a peek", async () => {
+  const { send, blockedSender, clock, store } = loadBackground();
+  const until = await send({ type: "unlock", siteId: "youtube" }, blockedSender);
+  await send({ type: "unlock", siteId: "reddit" }, blockedSender);
+  assert.deepEqual(plain((await send({ type: "getState" })).hidden), {});
+  // only open sites can be hidden
+  await send({ type: "hideWidget", siteId: "twitter" });
+  assert.equal(store.hiddenWidgets, undefined);
+  await assert.rejects(() => send({ type: "hideWidget", siteId: "nope" }));
+
+  clock.now += 60000;
+  const hiddenAt = clock.now;
+  await send({ type: "hideWidget", siteId: "youtube" });
+  assert.deepEqual(plain(store.hiddenWidgets), { youtube: { until, at: hiddenAt } });
+  assert.deepEqual(plain((await send({ type: "getState" })).hidden), { youtube: hiddenAt });
+
+  // the peek brings it back
+  await send({ type: "showWidget", siteId: "youtube" });
+  assert.deepEqual(plain(store.hiddenWidgets), {});
+  assert.deepEqual(plain((await send({ type: "getState" })).hidden), {});
+
+  // a new unlock period starts visible again
+  await send({ type: "hideWidget", siteId: "youtube" });
+  await send({ type: "hideWidget", siteId: "reddit" });
+  assert.deepEqual(Object.keys(store.hiddenWidgets), ["youtube", "reddit"]);
+  await send({ type: "lock", siteId: "youtube" });
+  clock.now += 24 * 60 * 60 * 1000;
+  const next = await send({ type: "unlock", siteId: "youtube" }, blockedSender);
+  assert.notEqual(next, until);
+  assert.deepEqual(plain((await send({ type: "getState" })).hidden), {});
+  // entries of past periods are dropped on the next write
+  await send({ type: "hideWidget", siteId: "youtube" });
+  assert.deepEqual(plain(store.hiddenWidgets), { youtube: { until: next, at: clock.now } });
 });
 
 test("Background: expired and unknown unlocks are dropped on startup", async () => {

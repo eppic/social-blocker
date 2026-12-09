@@ -8,22 +8,26 @@
   globalThis.__esbContent = true;
 
   const M = Motivation;
-  const PEEK_EVERY_MS = 4 * 60 * 1000; // how often the motivation card opens by itself
-  const PEEK_FOR_MS = 12 * 1000;
+  const PEEK_FOR_MS = 12 * 1000; // how long the motivation card stays open when it opened by itself
 
   let site = null;
   let open = null; // { until, reason: "unlock" | "free" }
-  let peekAllowed = true; // setting "Open motivation automatically"
+  let hiddenAt = 0; // when the user hid the widget during this open period (0 = not hidden)
+  let peekAllowed = true; // setting "Open motivation automatically" …
+  let peekMs = SB.DEFAULT_SETTINGS.peekSeconds * 1000; // … this long after the card closed or the widget was hidden
+  let closedAt = 0; // when the card last closed
   let enforcing = false;
   let ui = null;
   let ticker = 0;
-  let peekTimer = 0;
   let collapseTimer = 0;
   let pinned = false; // opened by the user → don't close automatically
 
   const isFree = () => open?.reason === "free";
   // Never during free time, otherwise only if enabled in the settings.
   const mayPeek = () => peekAllowed && !isFree();
+  // Free time: only in the last minutes. Hidden: until the card comes back or the last minutes begin.
+  const visible = (now = Date.now()) => SB.widgetVisible(open, hiddenAt, mayPeek() ? peekMs : 0, now);
+  const isCollapsed = () => ui.root.classList.contains("esb-collapsed");
 
   async function sync() {
     let state;
@@ -44,7 +48,9 @@
       return;
     }
     open = state.open[site.id] || null;
+    hiddenAt = state.hidden[site.id] || 0;
     peekAllowed = state.settings.peekMotivation;
+    peekMs = state.settings.peekSeconds * 1000;
     if (ui && !pinned && !mayPeek()) collapse();
     if (!open || open.until <= Date.now()) {
       enforce();
@@ -101,19 +107,33 @@
       body.append(quote, by, info, actions);
       card.append(art, body);
 
-      const pill = el("button", "esb-pill");
-      pill.type = "button";
-      pill.title = I18N.t("widget.show");
+      const pill = el("div", "esb-pill");
+      const toggle = el("button", "esb-toggle");
+      toggle.title = I18N.t("widget.show");
       const icon = el("span", "esb-icon");
       const time = el("span", "esb-time");
-      pill.append(icon, time, el("span", "esb-site", site.name));
+      toggle.append(icon, time, el("span", "esb-site", site.name));
+      const hideBtn = el("button", "esb-hide", "×");
+      hideBtn.title = I18N.t("widget.hide");
+      hideBtn.setAttribute("aria-label", I18N.t("widget.hide"));
+      toggle.type = hideBtn.type = "button";
+      pill.append(toggle, hideBtn);
 
       root.append(card, pill);
       ui = { root, art, quote, by, info, time, icon };
 
-      pill.addEventListener("click", () => {
+      toggle.addEventListener("click", () => {
         if (root.classList.contains("esb-collapsed")) expand(true);
         else collapse();
+      });
+      hideBtn.addEventListener("click", hide);
+      // A middle click anywhere on the widget hides it too.
+      root.addEventListener("mousedown", (e) => e.button === 1 && e.preventDefault()); // no autoscroll
+      root.addEventListener("auxclick", (e) => {
+        if (e.button !== 1) return;
+        e.preventDefault();
+        e.stopPropagation();
+        hide();
       });
       closeBtn.addEventListener("click", collapse);
       lockBtn.addEventListener("click", () => {
@@ -121,8 +141,9 @@
         browser.runtime.sendMessage({ type: "lock", siteId: site.id }).catch(() => {});
       });
 
-      if (mayPeek()) expand(false);
-      peekTimer = setInterval(() => !pinned && mayPeek() && expand(false), PEEK_EVERY_MS);
+      // The card opens on every page load, but a hidden widget stays hidden until it is due again.
+      closedAt = Date.now();
+      if (mayPeek() && visible()) expand(false);
     }
     if (!ui.root.isConnected) document.documentElement.append(ui.root);
     if (!ticker) ticker = setInterval(tick, 1000);
@@ -131,9 +152,8 @@
 
   function unmount() {
     clearInterval(ticker);
-    clearInterval(peekTimer);
     clearTimeout(collapseTimer);
-    ticker = peekTimer = collapseTimer = 0;
+    ticker = collapseTimer = 0;
     ui?.root.remove();
     ui = null;
   }
@@ -156,12 +176,22 @@
   function collapse() {
     pinned = false;
     clearTimeout(collapseTimer);
+    if (!isCollapsed()) closedAt = Date.now();
     ui.root.classList.add("esb-collapsed");
+  }
+
+  /** The X or a middle click: hides the widget until the card comes back or the last minutes begin. */
+  function hide() {
+    hiddenAt = Date.now();
+    collapse();
+    tick();
+    browser.runtime.sendMessage({ type: "hideWidget", siteId: site.id }).catch(() => {});
   }
 
   function tick() {
     if (!ui) return;
-    const left = open ? open.until - Date.now() : 0;
+    const now = Date.now();
+    const left = open ? open.until - now : 0;
     if (left <= 0) {
       ui.time.textContent = "0:00";
       enforce();
@@ -174,10 +204,23 @@
       ? I18N.t("widget.free", { time: SB.formatClock(open.until), site: site.name })
       : I18N.t("widget.left", { time: text, site: site.name });
     ui.root.classList.toggle("esb-urgent", left <= 60 * 1000);
+    if (hiddenAt && visible(now)) {
+      // Hidden, but due again: show it in all tabs of the site – with the card, unless only the last minutes began.
+      const peekDue = mayPeek() && now >= hiddenAt + peekMs;
+      hiddenAt = 0;
+      browser.runtime.sendMessage({ type: "showWidget", siteId: site.id }).catch(() => {});
+      if (peekDue) expand(false);
+      else closedAt = now;
+    } else if (!hiddenAt && mayPeek() && isCollapsed() && now >= closedAt + peekMs) {
+      expand(false); // the card opens by itself every now and then
+    }
+    const shown = visible(now);
+    ui.root.classList.toggle("esb-hidden", !shown);
+    if (!shown && !isCollapsed()) collapse();
     if (!ui.root.isConnected && document.documentElement) document.documentElement.append(ui.root);
   }
 
-  const WATCHED = ["unlocks", "freeUntil", "freeSkips", "settings"];
+  const WATCHED = ["unlocks", "freeUntil", "freeSkips", "settings", "hiddenWidgets"];
   browser.storage.onChanged.addListener((changes, area) => {
     if (area === "local" && WATCHED.some((key) => key in changes)) sync();
   });

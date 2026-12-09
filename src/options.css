@@ -194,7 +194,9 @@ input[type="number"] { width: 6em; font-variant-numeric: tabular-nums; }
 
 .field small { color: var(--muted); font-size: 0.8rem; }
 .escalate-field { margin-bottom: 4px; }
-.escalate-field.off { opacity: 0.5; }
+.peek-field { margin-bottom: 18px; }
+.escalate-field.off,
+.peek-field.off { opacity: 0.5; }
 
 /* ---------- Protection ---------- */
 

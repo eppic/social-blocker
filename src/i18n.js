@@ -70,6 +70,7 @@
       "widget.locking": "Locking …",
       "widget.minimize": "Minimize",
       "widget.show": "Show motivation",
+      "widget.hide": "Hide timer",
       "widget.free": "Free time until {time}. After that, {site} is blocked again.",
       "widget.left": "{time} left on {site}. Then it's blocked again.",
 
@@ -189,7 +190,8 @@
       "unlock.fits.one": "With a {hold}-second hold, at most 1 confirmation fits.",
       "unlock.fits.other": "With a {hold}-second hold, at most {n} confirmations fit.",
       "unlock.peek": "Open motivation automatically",
-      "unlock.peekDesc": "On unlocked sites the card in the bottom left opens every few minutes. Never during free time.",
+      "unlock.peekDesc": "On unlocked sites the card in the bottom left opens regularly and brings back a hidden timer. Never during free time.",
+      "unlock.peekEvery": "Opens every",
       "unlock.reset": "Restore defaults",
       "limits.h": "Limits",
       "limits.hint": "Per site. Free time doesn't count.",
@@ -212,7 +214,7 @@
       "info.settingsHold":
         "How long you have to hold to apply loosening changes. Afterwards the settings stay open for 5 minutes.",
       "info.domain": "The site's address, e.g. tiktok.com. Subdomains such as m.tiktok.com are blocked as well.",
-      "info.free": "Periods in which you may use the sites without holding, e.g. in the evening after work.",
+      "info.free": "Periods in which you may use the sites without holding, e.g. in the evening after work. The timer only shows up in the last 5 minutes.",
       "info.appliesTo": "By default a period applies to all sites. Pick single sites if only those should be free.",
       "info.holdSeconds":
         "How long you have to hold the box (mouse inside or finger on it) to unlock a site.",
@@ -221,7 +223,10 @@
         "While you hold, yellow buttons pop up in the box. This is how much time you have to click each one – too slow and you start over.",
       "info.prompts":
         "How many of these yellow confirmations appear per attempt – a random number in this range. 0 to 0 = none.",
-      "info.peek": "The card shows the time left, a quote and a “Lock now” button.",
+      "info.peek":
+        "The card shows the time left, a quote and a “Lock now” button. Hide the timer with × or a middle click: it comes back with the next card and in the last 5 minutes (without this option only in the last 5 minutes).",
+      "info.peekSeconds":
+        "How long after the card closed it opens again. After hiding the timer, it comes back this long afterwards.",
       "info.dailyLimit": "How often you may unlock the same site per day. Resets at midnight.",
       "info.cooldown":
         "After an unlock ends (or after “Lock now”) you have to wait this long before the same site can be unlocked again.",
@@ -289,6 +294,7 @@
       "widget.locking": "Wird gesperrt …",
       "widget.minimize": "Minimieren",
       "widget.show": "Motivation anzeigen",
+      "widget.hide": "Timer ausblenden",
       "widget.free": "Freizeit bis {time}. Danach wird {site} wieder gesperrt.",
       "widget.left": "Noch {time} auf {site}. Danach wird wieder gesperrt.",
 
@@ -404,7 +410,8 @@
       "unlock.fits.one": "Bei {hold} Sekunden Haltezeit passt höchstens 1 Bestätigung hinein.",
       "unlock.fits.other": "Bei {hold} Sekunden Haltezeit passen höchstens {n} Bestätigungen hinein.",
       "unlock.peek": "Motivation von selbst aufklappen",
-      "unlock.peekDesc": "Auf freigeschalteten Seiten klappt die Karte unten links alle paar Minuten auf. In der Freizeit nie.",
+      "unlock.peekDesc": "Auf freigeschalteten Seiten klappt die Karte unten links regelmäßig auf und holt einen ausgeblendeten Timer zurück. In der Freizeit nie.",
+      "unlock.peekEvery": "Klappt auf alle",
       "unlock.reset": "Standardwerte wiederherstellen",
       "limits.h": "Limits",
       "limits.hint": "Gilt pro Seite. Freizeit zählt nicht mit.",
@@ -427,7 +434,7 @@
       "info.settingsHold":
         "So lange musst du halten, um lockernde Änderungen zu übernehmen. Danach bleiben die Einstellungen 5 Minuten offen.",
       "info.domain": "Die Adresse der Seite, z. B. tiktok.com. Subdomains wie m.tiktok.com werden mitgesperrt.",
-      "info.free": "Zeiträume, in denen du ohne Halten auf die Seiten darfst, z. B. abends nach der Arbeit.",
+      "info.free": "Zeiträume, in denen du ohne Halten auf die Seiten darfst, z. B. abends nach der Arbeit. Der Timer erscheint erst in den letzten 5 Minuten.",
       "info.appliesTo":
         "Standardmäßig gilt ein Zeitraum für alle Seiten. Wähl einzelne Seiten, wenn nur die frei sein sollen.",
       "info.holdSeconds":
@@ -437,7 +444,10 @@
         "Während du hältst, tauchen im Feld gelbe Buttons auf. So viel Zeit hast du, um jeden davon anzuklicken – bist du zu langsam, geht es von vorne los.",
       "info.prompts":
         "Wie viele dieser gelben Bestätigungen pro Versuch auftauchen – eine zufällige Zahl in diesem Bereich. 0 bis 0 = keine.",
-      "info.peek": "Die Karte zeigt die Restzeit, einen Spruch und „Jetzt sperren“.",
+      "info.peek":
+        "Die Karte zeigt die Restzeit, einen Spruch und „Jetzt sperren“. Mit × oder Mittelklick blendest du den Timer aus: Er kommt mit der nächsten Karte und in den letzten 5 Minuten wieder (ohne diese Option nur in den letzten 5 Minuten).",
+      "info.peekSeconds":
+        "So lange nach dem Zuklappen öffnet sich die Karte wieder. Hast du den Timer ausgeblendet, kommt er so lange danach zurück.",
       "info.dailyLimit": "Wie oft du dieselbe Seite pro Tag freischalten darfst. Um Mitternacht geht es wieder von vorne los.",
       "info.cooldown":
         "Nach dem Ende einer Freischaltung (oder „Jetzt sperren“) musst du so lange warten, bevor dieselbe Seite wieder freigeschaltet werden kann.",

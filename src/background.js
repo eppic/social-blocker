@@ -20,6 +20,7 @@ let freeSkips = {}; // siteId -> end of the free time that was ended early for t
 let settingsUnlockedUntil = 0; // until when loosening settings is allowed
 let pendingSettings = null; // loosening changes applied after the next hold round
 let stats = {}; // "YYYY-MM-DD" -> { blocked, resisted, aborted, unlocked }
+let hiddenWidgets = {}; // siteId -> { until, at }: widget hidden at `at` during the open period ending at `until`
 
 const STORED = [
   "settings",
@@ -30,6 +31,7 @@ const STORED = [
   "settingsUnlockedUntil",
   "pendingSettings",
   "stats",
+  "hiddenWidgets",
 ];
 
 const ready = (async () => {
@@ -43,6 +45,7 @@ const ready = (async () => {
     settingsUnlockedUntil = data.settingsUnlockedUntil || 0;
     pendingSettings = data.pendingSettings ? SB.normalizeSettings(data.pendingSettings) : null;
     stats = data.stats || {};
+    hiddenWidgets = data.hiddenWidgets || {};
   } catch (err) {
     console.error("Eppic's Social Blocker: could not read storage", err);
   }
@@ -303,16 +306,20 @@ const handlers = {
     const now = Date.now();
     const today = stats[SB.todayKey()] || {};
     const open = {};
+    const hidden = {}; // siteId -> when the widget was hidden during the current open period
     const gates = {};
     for (const site of sites) {
       const state = openState(site.id, now);
       if (state) open[site.id] = state;
+      const h = hiddenWidgets[site.id];
+      if (state && h?.until === state.until) hidden[site.id] = h.at;
       gates[site.id] = gate(site.id, now);
     }
     return {
       settings,
       sites: SB.allSites(settings),
       open,
+      hidden,
       gates,
       nextFree: nextFreeStart(now),
       settingsUnlockedUntil: settingsUnlockedUntil > now ? settingsUnlockedUntil : 0,
@@ -328,6 +335,26 @@ const handlers = {
 
   lock(msg) {
     return lock(requireSite(msg));
+  },
+
+  // The user clicked the X on the widget: hidden in all tabs of the site until the open period ends
+  // (the motivation card and the last minutes bring it back).
+  hideWidget(msg) {
+    const site = requireSite(msg);
+    const now = Date.now();
+    const open = openState(site.id, now);
+    if (!open) return;
+    for (const [id, h] of Object.entries(hiddenWidgets)) if (!(h?.until > now)) delete hiddenWidgets[id];
+    hiddenWidgets[site.id] = { until: open.until, at: now };
+    return store({ hiddenWidgets });
+  },
+
+  // The motivation card opened by itself: show the widget again.
+  showWidget(msg) {
+    const site = requireSite(msg);
+    if (!Object.hasOwn(hiddenWidgets, site.id)) return;
+    delete hiddenWidgets[site.id];
+    return store({ hiddenWidgets });
   },
 
   // Stage loosening changes; they are applied after the hold round (unlockSettings).
