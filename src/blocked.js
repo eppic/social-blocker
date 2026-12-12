@@ -48,6 +48,7 @@
   });
   let site = null;
   let target = "";
+  let pageTitle = ""; // <title> of the blocked page, if known
   let gate = null; // daily limit, cooldown, hold time for this site (from the background)
   let cooldownTimer = 0;
   let pending = []; // reasons of the staged changes (only ?mode=settings)
@@ -68,6 +69,66 @@
     const u = new URL(url);
     const text = (u.hostname + u.pathname + u.search).replace(/\/$/, "");
     return text.length > 70 ? `${text.slice(0, 69)}…` : text;
+  }
+
+  /**
+   * Reads the <title> of the destination when the background didn't know it (fresh navigation).
+   * Without cookies unless the setting allows them, and only up to the title: YouTube puts it about 900 KB into the page.
+   */
+  async function fetchTitle(url) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8000);
+    try {
+      const res = await fetch(url, {
+        credentials: CONFIG.titleCookies ? "include" : "omit",
+        signal: controller.signal,
+      });
+      if (!res.ok || !res.body) return "";
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let html = "";
+      while (html.length < 4_000_000) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        const from = Math.max(0, html.length - 16);
+        html += decoder.decode(value, { stream: true });
+        if (!/<\/title\s*>/i.test(html.slice(from))) continue;
+        const raw = /<title[^>]*>([\s\S]*?)<\/title\s*>/i.exec(html)?.[1] ?? "";
+        // A <title> is plain text: parsing it alone decodes the entities and runs nothing.
+        return new DOMParser().parseFromString(`<title>${raw}</title>`, "text/html").title;
+      }
+      return "";
+    } catch {
+      return "";
+    } finally {
+      clearTimeout(timer);
+      controller.abort(); // stops the rest of the download
+    }
+  }
+
+  /** Tab title "🔒 <page title>", and the page title above the URL under "Destination". */
+  function renderTitle() {
+    const title = pageTitle || I18N.t("blocked.title", { site: site.name });
+    document.title = I18N.t(phase === "done" ? "done.tabTitle" : "blocked.tabTitle", { title });
+    $("target-title").textContent = pageTitle;
+    $("target-title").hidden = !pageTitle;
+  }
+
+  /** The title as shown: if the site only gives its own name, with what the URL says (setting). */
+  const shownTitle = (raw) => (raw && CONFIG.titleFromUrl ? SB.titleFromUrl(raw, target) : raw);
+
+  async function loadTitle() {
+    const known = SB.pageTitle(params.get("title"), target);
+    pageTitle = shownTitle(known);
+    renderTitle();
+    if (known) return;
+    const fetched = SB.pageTitle(await fetchTitle(target), target);
+    if (!fetched) return;
+    pageTitle = shownTitle(fetched);
+    renderTitle();
+    // Keep it for reloads of the block page.
+    params.set("title", fetched);
+    history.replaceState(history.state, "", `${location.pathname}?${params}`);
   }
 
   function showStep(name) {
@@ -307,6 +368,7 @@
     stopHold();
     M.fill($("done-motivation"));
     showStep("done"); // before unlocking, so storage.onChanged doesn't redirect right away
+    if (!SETTINGS_MODE) renderTitle(); // 🔓
     zone.classList.add("is-complete");
     try {
       if (SETTINGS_MODE) {
@@ -320,6 +382,7 @@
       }
     } catch (err) {
       showStep("hold");
+      if (!SETTINGS_MODE) renderTitle();
       setStatus(I18N.t("hold.unlockFailed"), String(err && err.message), "bad");
       resetAttempt();
       requestAnimationFrame(frame);
@@ -473,8 +536,9 @@
         : I18N.t("settings.unlocked", { n: minutes });
       $("done-lead").textContent = I18N.t("settings.doneLead", { n: minutes });
     } else {
-      document.title = $("eyebrow-text").textContent = I18N.t("blocked.title", { site: site.name });
+      $("eyebrow-text").textContent = I18N.t("blocked.title", { site: site.name });
       $("target-url").textContent = prettyUrl(target);
+      loadTitle();
       $("done-title").textContent = I18N.t("done.title", { site: site.name, n: CONFIG.unlockMinutes });
       $("done-lead").textContent = I18N.t("done.lead");
     }

@@ -105,6 +105,41 @@ test("Remaining time is formatted", () => {
   assert.equal(SB.formatRemaining(2 * 3600 * 1000 + 5 * 60 * 1000 + 7000), "2:05:07");
 });
 
+test("Page titles for the block page: trimmed, the bare URL doesn't count", () => {
+  const url = "https://www.youtube.com/watch?v=jNQXAC9IVRw";
+  assert.equal(SB.pageTitle("  me at the zoo -\n YouTube ", url), "me at the zoo - YouTube");
+  assert.equal(SB.pageTitle(url, url), "");
+  assert.equal(SB.pageTitle("www.youtube.com/watch?v=jNQXAC9IVRw", url), "");
+  assert.equal(SB.pageTitle("", url), "");
+  assert.equal(SB.pageTitle(undefined, url), "");
+  assert.equal(SB.pageTitle("x".repeat(500), url).length, 300);
+});
+
+test("Page title from the URL only when the title is just the domain name", () => {
+  const post = "https://www.reddit.com/r/firefox/comments/1hbx9yq/firefox_146_is_out/";
+  assert.equal(SB.titleFromUrl("Reddit", post), "firefox 146 is out · Reddit");
+  assert.equal(SB.titleFromUrl("Reddit", "https://www.reddit.com/r/firefox/"), "firefox · Reddit");
+  assert.equal(SB.titleFromUrl("Instagram", "https://www.instagram.com/mozilla/"), "mozilla · Instagram");
+  assert.equal(SB.titleFromUrl("TikTok", "https://www.tiktok.com/@x/video/123-cute-cat-video"), "123 cute cat video · TikTok");
+  assert.equal(SB.titleFromUrl("Reddit", "https://www.reddit.com/r/Fire%C3%BCfox_Ä-und-Ö/"), "Fireüfox Ä und Ö · Reddit");
+  // Nothing readable in the URL: IDs, mixed case, single letters, UUIDs
+  assert.equal(SB.titleFromUrl("Instagram", "https://www.instagram.com/p/DDTxQjNsJcv/"), "Instagram");
+  assert.equal(SB.titleFromUrl("Instagram", "https://www.instagram.com/"), "Instagram");
+  assert.equal(SB.titleFromUrl("X", "https://x.com/i/550e8400-e29b-41d4-a716-446655440000"), "X");
+  // Real titles stay as they are
+  assert.equal(SB.titleFromUrl("Me at the zoo - YouTube", "https://www.youtube.com/watch?v=x"), "Me at the zoo - YouTube");
+  assert.equal(SB.titleFromUrl("Welcome to Reddit", post), "Welcome to Reddit");
+  assert.equal(SB.titleFromUrl("Reddit", "not a url"), "Reddit");
+  // Settings: on and off by default, booleans only
+  const d = SB.normalizeSettings({});
+  assert.equal(d.titleFromUrl, true);
+  assert.equal(d.titleCookies, false);
+  const s = SB.normalizeSettings({ titleFromUrl: false, titleCookies: "yes" });
+  assert.equal(s.titleFromUrl, false);
+  assert.equal(s.titleCookies, false);
+  assert.deepEqual(SB.looseningReasons(d, { ...d, titleFromUrl: false, titleCookies: true }), []);
+});
+
 test("Widget: free time only in the last 5 minutes, hidden until the card comes back or the last 5 minutes", () => {
   const MIN = 60 * 1000;
   const until = 100 * MIN;

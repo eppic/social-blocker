@@ -23,8 +23,15 @@ const log = (...a) => console.log("•", ...a);
 fs.mkdirSync(SHOTS, { recursive: true });
 
 const proxy = http.createServer((req, res) => {
-  res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-  res.end(`<!doctype html><html><body style="background:#fff"><h1>Dummy ${req.headers.host}${new URL(req.url).pathname}</h1></body></html>`);
+  // A cookie like a login (SameSite=Lax like on real sites); /cookie-check says in the title whether it came back.
+  res.writeHead(200, { "content-type": "text/html; charset=utf-8", "set-cookie": "esb=1; Path=/; SameSite=Lax" });
+  const { pathname } = new URL(req.url);
+  const name = `Dummy ${req.headers.host}${pathname}`;
+  const cookie = /\besb=1\b/.test(req.headers.cookie || "") ? " (cookie)" : " (no cookie)";
+  // Instagram only gives its own name as title, like the real one without login
+  const title =
+    req.headers.host === "www.instagram.com" ? "Instagram" : `${name} &amp; co${pathname === "/cookie-check" ? cookie : ""}`;
+  res.end(`<!doctype html><html><head><title>${title}</title></head><body style="background:#fff"><h1>${name}</h1></body></html>`);
 });
 await new Promise((r) => proxy.listen(0, "127.0.0.1", r));
 const PORT = proxy.address().port;
@@ -165,6 +172,10 @@ try {
     // Default: Firefox language – the test Firefox is English
     assert.equal(await text("#question"), "Are you sure you want to watch YouTube?");
     assert.equal(await text("#gate"), "0 of 3 unlocks used today.");
+    // Fresh navigation: the block page reads the destination's title itself
+    await waitUntil(async () => (await text("#target-title")) === "Dummy www.youtube.com/watch & co", 6000, "page title");
+    assert.equal(await page.evaluate(() => document.title), "🔒 Dummy www.youtube.com/watch & co");
+    assert.equal(await text("#target-url"), "www.youtube.com/watch?v=abc");
     await shot("01-sperrseite-englisch");
   });
 
@@ -425,6 +436,9 @@ try {
     await click("#esb-root .esb-lock");
     await sleep(1200);
     assert.ok((await href()).startsWith(`${BASE}blocked.html?site=youtube`), (await href()));
+    // Open tab sent back: the background passes on the tab's title
+    assert.match(await href(), /&title=Dummy\+www\.youtube\.com%2F\+%26\+co$/);
+    assert.equal(await page.evaluate(() => document.title), "🔒 Dummy www.youtube.com/ & co");
     assert.match(await text("#gate"), /Heute 1 von 2 Freischaltungen genutzt\. Haltezeit diesmal: 25 Sekunden\./);
     const t0 = Date.now();
     const result = await holdThrough(60);
@@ -437,6 +451,9 @@ try {
     await click("#esb-root .esb-lock");
     await sleep(1200);
     assert.ok((await href()).startsWith(`${BASE}blocked.html?site=youtube`), (await href()));
+    // Open tab sent back: the background passes on the tab's title
+    assert.match(await href(), /&title=Dummy\+www\.youtube\.com%2F\+%26\+co$/);
+    assert.equal(await page.evaluate(() => document.title), "🔒 Dummy www.youtube.com/ & co");
     assert.match(await text("#gate"), /Tageslimit erreicht/);
     assert.equal(await prop("#btn-yes", "hidden"), true);
     await shot("07-tageslimit");
@@ -513,6 +530,39 @@ try {
     await go(`${BASE}options.html`);
     assert.deepEqual(await links(), expected);
     assert.equal(await page.evaluate(() => document.querySelector(".sub a").href), "https://eppic.github.io/social-blocker/");
+  });
+
+  await step("Advanced: page title from the URL, page titles with cookies", async () => {
+    // Instagram only gives its name as title → the block page adds what the URL says
+    await go("http://www.instagram.com/some_profile/");
+    assert.ok((await href()).startsWith(`${BASE}blocked.html?site=instagram`), await href());
+    await waitUntil(async () => (await text("#target-title")) === "some profile · Instagram", 6000, "title from the URL");
+    assert.equal(await page.evaluate(() => document.title), "🔒 some profile · Instagram");
+    await shot("10b-titel-aus-url");
+    // Without cookies by default, although YouTube has set one since the unlock
+    await go("http://www.youtube.com/cookie-check?a");
+    await waitUntil(
+      async () => (await text("#target-title")) === "Dummy www.youtube.com/cookie-check & co (no cookie)",
+      6000,
+      "title without cookie"
+    );
+    await go(`${BASE}options.html`);
+    await click("#titleFromUrl");
+    await click("#titleCookies");
+    await sleep(500);
+    const s = (await state()).settings;
+    assert.equal(s.titleFromUrl, false);
+    assert.equal(s.titleCookies, true);
+    await go("http://www.instagram.com/some_profile/");
+    await waitUntil(async () => (await text("#target-title")) === "Instagram", 6000, "title as the site gives it");
+    await go("http://www.youtube.com/cookie-check?b");
+    await waitUntil(
+      async () => (await text("#target-title")) === "Dummy www.youtube.com/cookie-check & co (cookie)",
+      6000,
+      "title with cookie"
+    ).catch(async (err) => {
+      throw new Error(`${err.message}, got: ${await text("#target-title")}`);
+    });
   });
 
   await step("Last 5 minutes of free time: Reddit widget shows up, X hides it", async () => {

@@ -13,6 +13,7 @@
       question: "Are you sure you want to {activity}?",
       "blocked.title": "{site} is blocked",
       "blocked.target": "Destination:",
+      "blocked.tabTitle": "🔒 {title}",
       "blocked.no": "No, I'll do something useful",
       "blocked.yes": "Yes, I'm sure",
       "hold.attempt": "Attempt",
@@ -52,6 +53,7 @@
       "done.left.other": " {n} unlocks left today.",
       "done.last": " That was your last unlock for today.",
       "done.continue": "Continue",
+      "done.tabTitle": "🔓 {title}",
       "gate.used": "{count} of {limit} unlocks used today.",
       "gate.hold": "Hold time this time: {n} seconds.",
       "gate.limit": "**Daily limit reached.** You've already unlocked {site} {n} times today. Try again tomorrow.",
@@ -238,6 +240,12 @@
       "limits.escalate": "Increasing hold time",
       "limits.escalateDesc": "Every further unlock on the same day has to be held longer.",
       "limits.escalateBy": "Per further unlock",
+      "advanced.h": "Advanced",
+      "advanced.titleFromUrl": "Page title from the URL",
+      "advanced.titleFromUrlDesc":
+        "If a site only gives its own name as the title (like “Reddit”), the block page adds what the URL says.",
+      "advanced.titleCookies": "Load page titles with your cookies (login data) (Experimental)",
+      "advanced.titleCookiesDesc": "Some sites only show the real title to logged-in visitors.",
       "pending.region": "Changes not applied yet",
       "pending.text": "**Not applied yet** – loosens the block: {reasons}",
       "pending.discard": "Discard",
@@ -267,12 +275,15 @@
       "info.cooldown":
         "After an unlock ends (or after “Lock now”) you have to wait this long before the same site can be unlocked again.",
       "info.escalate": "Each further unlock of the same site on the same day adds this many seconds to the hold time.",
+      "info.titleCookies":
+        "For the title, the block page loads the start of the blocked page – normally without cookies. With this option the site sees the request as yours, logged in. Firefox containers are not taken into account.",
     },
 
     de: {
       question: "Bist du dir sicher, dass du {activity} willst?",
       "blocked.title": "{site} ist gesperrt",
       "blocked.target": "Ziel:",
+      "blocked.tabTitle": "🔒 {title}",
       "blocked.no": "Nein, ich mach was Sinnvolles",
       "blocked.yes": "Ja, ich bin mir sicher",
       "hold.attempt": "Versuch",
@@ -313,6 +324,7 @@
       "done.left.other": " Heute noch {n} Freischaltungen übrig.",
       "done.last": " Das war die letzte Freischaltung für heute.",
       "done.continue": "Weiter",
+      "done.tabTitle": "🔓 {title}",
       "gate.used": "Heute {count} von {limit} Freischaltungen genutzt.",
       "gate.hold": "Haltezeit diesmal: {n} Sekunden.",
       "gate.limit": "**Tageslimit erreicht.** Du hast {site} heute schon {n}-mal freigeschaltet. Morgen geht's wieder.",
@@ -494,6 +506,12 @@
       "limits.escalate": "Steigende Haltezeit",
       "limits.escalateDesc": "Jede weitere Freischaltung am selben Tag muss länger gehalten werden.",
       "limits.escalateBy": "Pro weiterer Freischaltung",
+      "advanced.h": "Erweitert",
+      "advanced.titleFromUrl": "Seitentitel aus der URL",
+      "advanced.titleFromUrlDesc":
+        "Nennt eine Seite als Titel nur ihren eigenen Namen (z. B. „Reddit“), ergänzt die Sperrseite, was in der URL steht.",
+      "advanced.titleCookies": "Seitentitel mit deinen Cookies laden (Login-Daten) (Experimentell)",
+      "advanced.titleCookiesDesc": "Manche Seiten zeigen den echten Titel nur eingeloggten Besuchern.",
       "pending.region": "Noch nicht übernommene Änderungen",
       "pending.text": "**Noch nicht übernommen** – lockert die Sperre: {reasons}",
       "pending.discard": "Verwerfen",
@@ -523,6 +541,8 @@
       "info.cooldown":
         "Nach dem Ende einer Freischaltung (oder „Jetzt sperren“) musst du so lange warten, bevor dieselbe Seite wieder freigeschaltet werden kann.",
       "info.escalate": "Jede weitere Freischaltung derselben Seite am selben Tag verlängert die Haltezeit um so viele Sekunden.",
+      "info.titleCookies":
+        "Für den Titel lädt die Sperrseite den Anfang der gesperrten Seite – normalerweise ohne Cookies. Mit dieser Option sieht die Seite die Anfrage als deine, eingeloggt. Firefox-Container werden dabei nicht berücksichtigt.",
     },
   };
 

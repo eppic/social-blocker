@@ -20,13 +20,15 @@
     peekSeconds: 240, // … this long after it closed (also brings back a hidden widget)
     protectSettings: true, // loosening settings requires a hold round …
     settingsHoldSeconds: 30, // … that lasts this long
+    titleFromUrl: true, // block page: if a site's title is just its name ("Reddit"), add what the URL says
+    titleCookies: false, // block page: load the page title with the user's cookies (logged in)
     disabledSites: Object.freeze([]), // IDs of sites that are turned off
     customSites: Object.freeze([]), // { id, name, domains }
     // { from: "20:00", to: "23:00", days: [0..6] (0 = Sunday), sites: null (all sites) or [IDs] }
     freeTimes: Object.freeze([]),
   });
 
-  const BOOLEAN_KEYS = Object.freeze(["escalate", "peekMotivation", "protectSettings"]);
+  const BOOLEAN_KEYS = Object.freeze(["escalate", "peekMotivation", "protectSettings", "titleFromUrl", "titleCookies"]);
   const TIME_FORMATS = Object.freeze(["auto", "24h", "12h"]);
 
   /** How long settings stay open for loosening after a hold round. */
@@ -495,8 +497,43 @@
     return open.reason !== "free" && peekMs > 0 && now >= hiddenAt + peekMs;
   }
 
-  function blockedPageUrl(siteId, targetUrl) {
+  /** Title of a tab worth showing, or "" (Firefox shows the URL as title while a page has none). */
+  function pageTitle(title, url = "") {
+    const text = typeof title === "string" ? title.replace(/\s+/g, " ").trim().slice(0, 300) : "";
+    const bare = (s) => s.replace(/^[a-z]+:\/\//i, "").replace(/\/$/, "");
+    return text && bare(text) !== bare(url) ? text : "";
+  }
+
+  /**
+   * If a page's title is just its domain name ("Reddit" on reddit.com), adds what the URL says:
+   * the last slug ("firefox_146_is_out" → "firefox 146 is out") or else the last lowercase word ("mozilla").
+   */
+  function titleFromUrl(title, url) {
+    let u;
+    try {
+      u = new URL(url);
+    } catch {
+      return title;
+    }
+    const name = title.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+    if (!name || !u.hostname.toLowerCase().split(".").includes(name)) return title;
+    const parts = u.pathname.split("/").map((part) => {
+      try {
+        return decodeURIComponent(part);
+      } catch {
+        return part;
+      }
+    });
+    const slug = parts.findLast((p) => /^[\p{L}\p{N}]+(?:[-_]+[\p{L}\p{N}]+)+$/u.test(p) && /\p{L}{2}/u.test(p));
+    const word = slug ? slug.replace(/[-_]+/g, " ") : parts.findLast((p) => /^\p{Ll}{2,}$/u.test(p));
+    return word ? `${word} · ${title}` : title;
+  }
+
+  /** Block page for a URL; `title` is the page's title, if it is already known (tab that was open). */
+  function blockedPageUrl(siteId, targetUrl, title = "") {
     const query = new URLSearchParams({ site: siteId, url: targetUrl });
+    const known = pageTitle(title, targetUrl);
+    if (known) query.set("title", known);
     return `${browser.runtime.getURL("src/blocked.html")}?${query}`;
   }
 
@@ -541,6 +578,8 @@
     formatClock,
     WIDGET_FINAL_MINUTES,
     widgetVisible,
+    pageTitle,
+    titleFromUrl,
     blockedPageUrl,
     todayKey,
   });

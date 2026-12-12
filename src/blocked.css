@@ -87,7 +87,10 @@ h1 {
 
 .lead { margin: 0 0 20px; color: var(--soft); max-width: 62ch; text-wrap: pretty; }
 .target { margin: 0 0 26px; color: var(--muted); font-size: 0.9rem; overflow-wrap: anywhere; }
-.target span { color: var(--soft); font-family: ui-monospace, "SFMono-Regular", Menlo, monospace; font-size: 0.85em; }
+.target-title { color: var(--soft); font-weight: 600; }
+.target-url { color: var(--soft); font-family: ui-monospace, "SFMono-Regular", Menlo, monospace; font-size: 0.85em; }
+/* With a page title, the URL goes on its own line below, quieter. */
+.target-title:not([hidden]) + .target-url { display: block; margin-top: 4px; color: var(--muted); font-weight: 300; opacity: 0.85; }
 
 /* ---------- Motivational pictures ---------- */
 

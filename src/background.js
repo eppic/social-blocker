@@ -155,7 +155,7 @@ async function kickTabs(site) {
   const tabs = await browser.tabs.query({ url: [...site.patterns] }).catch(() => []);
   await Promise.all(
     tabs.map((tab) =>
-      browser.tabs.update(tab.id, { url: SB.blockedPageUrl(site.id, tab.url) }).catch(() => {})
+      browser.tabs.update(tab.id, { url: SB.blockedPageUrl(site.id, tab.url, tab.title) }).catch(() => {})
     )
   );
 }
@@ -410,7 +410,7 @@ const handlers = {
   async enforce(msg, sender) {
     const site = SB.siteForUrl(sender.url || "", sites);
     if (!sender.tab || !site || isOpen(site.id)) return false;
-    await browser.tabs.update(sender.tab.id, { url: SB.blockedPageUrl(site.id, sender.url) });
+    await browser.tabs.update(sender.tab.id, { url: SB.blockedPageUrl(site.id, sender.url, sender.tab.title) });
     return true;
   },
 
