@@ -1,6 +1,6 @@
 {
   "name": "eppic-social-blocker",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "private": true,
   "description": "Firefox extension (desktop & Android) that blocks YouTube, Reddit, Twitter, Instagram and custom sites.",
   "scripts": {
