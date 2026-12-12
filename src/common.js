@@ -3,6 +3,35 @@
 
 (function (root) {
   const t = (key, vars) => root.I18N.t(key, vars); // i18n.js must be loaded first
+
+  // Pinterest also runs under country domains (pinterest.de, …); the common ones.
+  const PINTEREST_DOMAINS = Object.freeze([
+    "pinterest.com", "pin.it", "pinterest.de", "pinterest.at", "pinterest.ch", "pinterest.co.uk", "pinterest.fr",
+    "pinterest.es", "pinterest.it", "pinterest.ca", "pinterest.com.au", "pinterest.com.mx", "pinterest.jp",
+  ]);
+
+  // `activity` is inserted into the question "Are you sure you want to …?"; {name} gets highlighted.
+  const DEFAULT_SITES = Object.freeze([
+    site("youtube", "YouTube", { en: "watch {name}", de: "{name} schauen" }, "#ff3b30", ["youtube.com", "youtu.be"], "https://www.youtube.com/"),
+    site("reddit", "Reddit", { en: "hang out on {name}", de: "auf {name} rumhängen" }, "#ff5700", ["reddit.com", "redd.it"], "https://www.reddit.com/"),
+    site("twitter", "Twitter", { en: "scroll through {name}", de: "durch {name} scrollen" }, "#1d9bf0", ["twitter.com", "x.com"], "https://x.com/"),
+    site("instagram", "Instagram", { en: "scroll through {name}", de: "durch {name} scrollen" }, "#e1306c", ["instagram.com"], "https://www.instagram.com/"),
+    site("facebook", "Facebook", { en: "scroll through {name}", de: "durch {name} scrollen" }, "#1877f2", ["facebook.com", "fb.com", "fb.watch"], "https://www.facebook.com/"),
+    site("tiktok", "TikTok", { en: "swipe through {name}", de: "durch {name} wischen" }, "#fe2c55", ["tiktok.com"], "https://www.tiktok.com/"),
+    site("threads", "Threads", { en: "scroll through {name}", de: "durch {name} scrollen" }, "#d4d4d8", ["threads.com", "threads.net"], "https://www.threads.com/"),
+    site("bluesky", "Bluesky", { en: "scroll through {name}", de: "durch {name} scrollen" }, "#1185fe", ["bsky.app"], "https://bsky.app/"),
+    site("linkedin", "LinkedIn", { en: "scroll through {name}", de: "durch {name} scrollen" }, "#378fe9", ["linkedin.com"], "https://www.linkedin.com/", { off: true }),
+    site("pinterest", "Pinterest", { en: "browse {name}", de: "auf {name} stöbern" }, "#e60023", PINTEREST_DOMAINS, "https://www.pinterest.com/"),
+    site("tumblr", "Tumblr", { en: "scroll through {name}", de: "durch {name} scrollen" }, "#00b8ff", ["tumblr.com"], "https://www.tumblr.com/"),
+    site("ninegag", "9GAG", { en: "scroll through {name}", de: "durch {name} scrollen" }, "#a1a1aa", ["9gag.com"], "https://9gag.com/"),
+    site("twitch", "Twitch", { en: "watch streams on {name}", de: "auf {name} Streams schauen" }, "#a970ff", ["twitch.tv"], "https://www.twitch.tv/"),
+    site("kick", "Kick", { en: "watch streams on {name}", de: "auf {name} Streams schauen" }, "#53fc18", ["kick.com"], "https://kick.com/"),
+  ]);
+  // Default sites from before `knownSites` existed (up to 1.2.x). A newer default site with `off` starts turned off.
+  const LEGACY_IDS = Object.freeze(["youtube", "reddit", "twitter", "instagram"]);
+  const CUSTOM_ACTIVITY = Object.freeze({ en: "visit {name}", de: "auf {name} gehen" });
+  const DEFAULT_IDS = Object.freeze(DEFAULT_SITES.map((s) => s.id));
+
   /** Default settings. Everything here can be changed on the settings page. */
   const DEFAULT_SETTINGS = Object.freeze({
     holdSeconds: 50, // how long the box has to be held
@@ -22,7 +51,8 @@
     settingsHoldSeconds: 30, // … that lasts this long
     titleFromUrl: true, // block page: if a site's title is just its name ("Reddit"), add what the URL says
     titleCookies: false, // block page: load the page title with the user's cookies (logged in)
-    disabledSites: Object.freeze([]), // IDs of sites that are turned off
+    disabledSites: Object.freeze(DEFAULT_SITES.filter((s) => s.off).map((s) => s.id)), // IDs of sites that are turned off
+    knownSites: DEFAULT_IDS, // default sites these settings already know; a new one with `off` starts turned off
     customSites: Object.freeze([]), // { id, name, domains }
     // { from: "20:00", to: "23:00", days: [0..6] (0 = Sunday), sites: null (all sites) or [IDs] }
     freeTimes: Object.freeze([]),
@@ -52,25 +82,16 @@
   const MAX_FREE_TIMES = 20;
   const DAY = 24 * 60 * 60 * 1000;
 
-  // `activity` is inserted into the question "Are you sure you want to …?"; {name} gets highlighted.
-  const DEFAULT_SITES = Object.freeze([
-    site("youtube", "YouTube", { en: "watch {name}", de: "{name} schauen" }, "#ff3b30", ["youtube.com", "youtu.be"], "https://www.youtube.com/"),
-    site("reddit", "Reddit", { en: "hang out on {name}", de: "auf {name} rumhängen" }, "#ff5700", ["reddit.com", "redd.it"], "https://www.reddit.com/"),
-    site("twitter", "Twitter", { en: "scroll through {name}", de: "durch {name} scrollen" }, "#1d9bf0", ["twitter.com", "x.com"], "https://x.com/"),
-    site("instagram", "Instagram", { en: "scroll through {name}", de: "durch {name} scrollen" }, "#e1306c", ["instagram.com"], "https://www.instagram.com/"),
-  ]);
-  const CUSTOM_ACTIVITY = Object.freeze({ en: "visit {name}", de: "auf {name} gehen" });
-
   /** A site's activity in the current language. */
   function activityOf(site) {
     return site.activity[root.I18N.lang] || site.activity.en;
   }
-  const DEFAULT_IDS = Object.freeze(DEFAULT_SITES.map((s) => s.id));
 
   // Colors for custom sites, fixed per domain.
   const CUSTOM_COLORS = ["#8b5cf6", "#14b8a6", "#f59e0b", "#ec4899", "#22c55e", "#0ea5e9", "#f97316", "#a855f7"];
 
-  function site(id, name, activity, color, domains, home, custom = false) {
+  /** `off`: a default site that starts turned off. */
+  function site(id, name, activity, color, domains, home, { custom = false, off = false } = {}) {
     return Object.freeze({
       id,
       name,
@@ -78,6 +99,7 @@
       color,
       home,
       custom,
+      off,
       domains: Object.freeze([...domains]),
       patterns: Object.freeze(patternsFor(domains)),
     });
@@ -90,7 +112,7 @@
 
   function customSite({ id, name, domains }) {
     const color = CUSTOM_COLORS[hash(domains[0]) % CUSTOM_COLORS.length];
-    return site(id, name, CUSTOM_ACTIVITY, color, domains, `https://${domains[0]}/`, true);
+    return site(id, name, CUSTOM_ACTIVITY, color, domains, `https://${domains[0]}/`, { custom: true });
   }
 
   function hash(text) {
@@ -213,12 +235,22 @@
     out.language = root.I18N.LANGUAGES.includes(input.language) ? input.language : DEFAULT_SETTINGS.language;
     out.timeFormat = TIME_FORMATS.includes(input.timeFormat) ? input.timeFormat : DEFAULT_SETTINGS.timeFormat;
 
+    // Default sites added in an update take over custom sites with the same domains:
+    // old custom site ID -> ID of the default site, so its on/off state and free times carry over.
+    const seen = new Set(Array.isArray(input.knownSites) ? input.knownSites : LEGACY_IDS);
+    const aliases = new Map();
     out.customSites = [];
     const known = [...DEFAULT_SITES];
     for (const entry of Array.isArray(input.customSites) ? input.customSites : []) {
       if (out.customSites.length >= MAX_CUSTOM_SITES || !entry || typeof entry !== "object") continue;
-      const parsed = parseDomains(Array.isArray(entry.domains) ? entry.domains.join(",") : "", known);
-      if (parsed.error) continue;
+      const text = Array.isArray(entry.domains) ? entry.domains.join(",") : "";
+      const parsed = parseDomains(text, known);
+      if (parsed.error) {
+        const own = parseDomains(text).domains;
+        const taken = own && DEFAULT_SITES.find((s) => !seen.has(s.id) && parseDomains(own.join(","), [s]).error);
+        if (taken) aliases.set(customIdFor(own[0]), taken.id);
+        continue;
+      }
       const id = customIdFor(parsed.domains[0]);
       if (known.some((s) => s.id === id)) continue;
       const name = String(entry.name || "").trim().slice(0, 40) || parsed.domains[0];
@@ -228,9 +260,12 @@
     }
 
     const ids = new Set(known.map((s) => s.id));
-    out.disabledSites = [...new Set(Array.isArray(input.disabledSites) ? input.disabledSites : [])].filter((id) =>
-      ids.has(id)
-    );
+    const alias = (id) => aliases.get(id) || id;
+    const disabled = new Set((Array.isArray(input.disabledSites) ? input.disabledSites : []).map(alias));
+    const taken = new Set(aliases.values());
+    for (const s of DEFAULT_SITES) if (s.off && !seen.has(s.id) && !taken.has(s.id)) disabled.add(s.id);
+    out.disabledSites = [...disabled].filter((id) => ids.has(id));
+    out.knownSites = [...DEFAULT_IDS];
 
     out.freeTimes = [];
     for (const entry of Array.isArray(input.freeTimes) ? input.freeTimes : []) {
@@ -240,7 +275,7 @@
         .filter((d) => Number.isInteger(d) && d >= 0 && d <= 6)
         .sort((a, b) => a - b);
       // null = all sites; a list applies to those sites only (empty = none)
-      const sites = Array.isArray(entry.sites) ? [...new Set(entry.sites)].filter((id) => ids.has(id)) : null;
+      const sites = Array.isArray(entry.sites) ? [...new Set(entry.sites.map(alias))].filter((id) => ids.has(id)) : null;
       out.freeTimes.push({ from: entry.from, to: entry.to, days, sites });
     }
     return out;

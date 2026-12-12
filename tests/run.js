@@ -50,6 +50,20 @@ test("Sites are recognized correctly", () => {
     "https://mobile.twitter.com/": "twitter",
     "https://www.instagram.com/reels/": "instagram",
     "https://www.youtube.com./": "youtube",
+    "https://m.facebook.com/": "facebook",
+    "https://fb.watch/abc": "facebook",
+    "https://vm.tiktok.com/abc": "tiktok",
+    "https://www.threads.net/@x": "threads",
+    "https://www.threads.com/": "threads",
+    "https://bsky.app/profile/x": "bluesky",
+    "https://de.linkedin.com/in/x": "linkedin",
+    "https://www.pinterest.de/pin/1": "pinterest",
+    "https://www.pinterest.co.uk/": "pinterest",
+    "https://pin.it/abc": "pinterest",
+    "https://x.tumblr.com/": "tumblr",
+    "https://9gag.com/hot": "ninegag",
+    "https://m.twitch.tv/x": "twitch",
+    "https://kick.com/x": "kick",
   };
   for (const [url, id] of Object.entries(cases)) assert.equal(SB.siteForUrl(url)?.id, id, url);
 
@@ -190,10 +204,39 @@ test("Domains are parsed from input and validated", () => {
     assert.equal(SB.normalizeDomain(bad), null, bad);
 
   assert.deepEqual(plain(SB.parseDomains("tiktok.com, www.tiktok.com vm.tiktok.com")), { error: "vm.tiktok.com gehört schon zu tiktok.com. Eine der beiden reicht." });
-  assert.deepEqual(plain(SB.parseDomains("tiktok.com; tiktokv.com", SB.DEFAULT_SITES)), { domains: ["tiktok.com", "tiktokv.com"] });
+  assert.deepEqual(plain(SB.parseDomains("vimeo.com; vimeocdn.com", SB.DEFAULT_SITES)), { domains: ["vimeo.com", "vimeocdn.com"] });
+  assert.match(SB.parseDomains("vm.tiktok.com", SB.DEFAULT_SITES).error, /TikTok/);
   assert.match(SB.parseDomains("music.youtube.com", SB.DEFAULT_SITES).error, /YouTube/);
   assert.match(SB.parseDomains("x.com", SB.DEFAULT_SITES).error, /Twitter/);
   assert.match(SB.parseDomains(" ", SB.DEFAULT_SITES).error, /Domain/);
+});
+
+test("Default sites added in an update: LinkedIn starts off, custom sites carry over", () => {
+  assert.deepEqual(plain(SB.DEFAULT_SETTINGS.disabledSites), ["linkedin"]);
+  assert.deepEqual(plain(SB.normalizeSettings({}).disabledSites), ["linkedin"]);
+  // Settings from 1.2.x (no knownSites): LinkedIn is new and starts off, the others are on
+  const old = SB.normalizeSettings({ disabledSites: ["reddit"] });
+  assert.deepEqual(plain(old.disabledSites), ["reddit", "linkedin"]);
+  assert.deepEqual(plain(old.knownSites), plain(SB.DEFAULT_IDS));
+  // Turned on once, LinkedIn stays on
+  assert.deepEqual(plain(SB.normalizeSettings({ ...plain(old), disabledSites: [] }).disabledSites), []);
+  // Custom sites that are now default sites: replaced, on/off state and free times go to the default site
+  const migrated = SB.normalizeSettings({
+    customSites: [
+      { name: "TikTok", domains: ["tiktok.com", "tiktokv.com"] },
+      { name: "LinkedIn", domains: ["linkedin.com"] },
+      { name: "Vimeo", domains: ["vimeo.com"] },
+    ],
+    disabledSites: ["c-tiktok-com"],
+    freeTimes: [{ from: "20:00", to: "21:00", days: [1], sites: ["c-tiktok-com", "c-linkedin-com", "c-vimeo-com"] }],
+  });
+  assert.deepEqual(plain(migrated.customSites), [{ id: "c-vimeo-com", name: "Vimeo", domains: ["vimeo.com"] }]);
+  assert.deepEqual(plain(migrated.disabledSites), ["tiktok"]); // LinkedIn was blocked as a custom site: stays on
+  assert.deepEqual(plain(migrated.freeTimes[0].sites), ["tiktok", "linkedin", "c-vimeo-com"]);
+  assert.deepEqual(plain(SB.normalizeSettings(plain(migrated))), plain(migrated));
+  // After the update a custom site can no longer overlap a default site
+  const known = SB.normalizeSettings({ knownSites: [...SB.DEFAULT_IDS], customSites: [{ domains: ["twitch.tv"] }] });
+  assert.deepEqual(plain(known.customSites), []);
 });
 
 test("Settings are validated and repaired", () => {
@@ -206,14 +249,14 @@ test("Settings are validated and repaired", () => {
     maxPrompts: 1,
     peekMotivation: false,
     customSites: [
-      { name: "TikTok", domains: ["https://www.tiktok.com/"] },
-      { name: "Doppelt", domains: ["tiktok.com"] },
+      { name: "Vimeo", domains: ["https://www.vimeo.com/"] },
+      { name: "Doppelt", domains: ["vimeo.com"] },
       { name: "Überschneidung", domains: ["m.youtube.com"] },
-      { name: "", domains: ["twitch.tv"] },
+      { name: "", domains: ["mastodon.social"] },
       { domains: "kein-array.com" },
       null,
     ],
-    disabledSites: ["youtube", "youtube", "c-twitch-tv", "gibtsnicht"],
+    disabledSites: ["youtube", "youtube", "c-mastodon-social", "gibtsnicht"],
     freeTimes: [
       { from: "20:00", to: "23:30", days: [1, 1, 5, 9, "2"] },
       { from: "25:00", to: "01:00", days: [1] },
@@ -227,22 +270,25 @@ test("Settings are validated and repaired", () => {
   assert.equal(s.maxPrompts, 4);
   assert.equal(s.peekMotivation, false);
   assert.deepEqual(plain(s.customSites), [
-    { id: "c-tiktok-com", name: "TikTok", domains: ["tiktok.com"] },
-    { id: "c-twitch-tv", name: "twitch.tv", domains: ["twitch.tv"] },
+    { id: "c-vimeo-com", name: "Vimeo", domains: ["vimeo.com"] },
+    { id: "c-mastodon-social", name: "mastodon.social", domains: ["mastodon.social"] },
   ]);
-  assert.deepEqual(plain(s.disabledSites), ["youtube", "c-twitch-tv"]);
+  assert.deepEqual(plain(s.disabledSites), ["youtube", "c-mastodon-social", "linkedin"]); // LinkedIn starts turned off
   assert.deepEqual(plain(s.freeTimes), [
     { from: "20:00", to: "23:30", days: [1, 5], sites: null },
     { from: "22:00", to: "06:00", days: [], sites: null },
   ]);
   const all = SB.allSites(s);
-  assert.deepEqual(all.map((x) => x.id), ["youtube", "reddit", "twitter", "instagram", "c-tiktok-com", "c-twitch-tv"]);
-  assert.deepEqual(SB.enabledSites(s).map((x) => x.id), ["reddit", "twitter", "instagram", "c-tiktok-com"]);
-  const tiktok = SB.siteForUrl("https://vm.tiktok.com/abc", all);
-  assert.equal(tiktok.id, "c-tiktok-com");
-  assert.deepEqual([...tiktok.patterns], ["*://*.tiktok.com/*"]);
-  assert.equal(tiktok.home, "https://tiktok.com/");
-  assert.ok(tiktok.activity.en.includes("{name}"));
+  assert.deepEqual(all.map((x) => x.id), [...SB.DEFAULT_IDS, "c-vimeo-com", "c-mastodon-social"]);
+  assert.deepEqual(
+    SB.enabledSites(s).map((x) => x.id),
+    [...SB.DEFAULT_IDS.filter((id) => id !== "youtube" && id !== "linkedin"), "c-vimeo-com"]
+  );
+  const vimeo = SB.siteForUrl("https://player.vimeo.com/abc", all);
+  assert.equal(vimeo.id, "c-vimeo-com");
+  assert.deepEqual([...vimeo.patterns], ["*://*.vimeo.com/*"]);
+  assert.equal(vimeo.home, "https://vimeo.com/");
+  assert.ok(vimeo.activity.en.includes("{name}"));
   // stored settings stay the same when validated again
   assert.deepEqual(plain(SB.normalizeSettings(plain(s))), plain(s));
 });
@@ -636,44 +682,44 @@ test("Background: settings only from the settings page, hold time and duration a
 });
 
 test("Background: block custom sites, turn off default sites", async () => {
-  const { fake, send, blocks, saveWith } = loadBackground({ settings: { protectSettings: false } }, { granted: ["*://*.tiktok.com/*"] });
+  const { fake, send, blocks, saveWith } = loadBackground({ settings: { protectSettings: false } }, { granted: ["*://*.vimeo.com/*"] });
   fake.tabs = [
-    { id: 4, url: "https://www.tiktok.com/@x" },
+    { id: 4, url: "https://vimeo.com/123" },
     { id: 5, url: "https://www.youtube.com/" },
-    { id: 6, url: "https://www.twitch.tv/" },
+    { id: 6, url: "https://mastodon.social/explore" },
   ];
   await saveWith({
     disabledSites: ["youtube"],
     customSites: [
-      { name: "TikTok", domains: ["tiktok.com"] },
-      { name: "Twitch", domains: ["twitch.tv"] }, // access not granted (yet)
+      { name: "Vimeo", domains: ["vimeo.com"] },
+      { name: "Mastodon", domains: ["mastodon.social"] }, // access not granted (yet)
     ],
   });
-  assert.ok(await blocks("https://vm.tiktok.com/abc"));
+  assert.ok(await blocks("https://player.vimeo.com/abc"));
   assert.ok(!(await blocks("https://www.youtube.com/watch?v=1")));
   assert.ok(await blocks("https://www.reddit.com/"));
-  // open TikTok tab is sent to the block page right away, YouTube and Twitch (no access) are not
+  // open Vimeo tab is sent to the block page right away, YouTube and Mastodon (no access) are not
   assert.deepEqual(fake.updates.map((u) => u.id), [4]);
-  assert.ok(fake.updates[0].url.includes("site=c-tiktok-com"));
+  assert.ok(fake.updates[0].url.includes("site=c-vimeo-com"));
   // content script only for custom sites with access
-  assert.deepEqual(plain(fake.registered), [["*://*.tiktok.com/*"]]);
-  // access to Twitch granted later → content script registered again
-  fake.origins.add("*://*.twitch.tv/*");
-  for (const fn of fake.onPermission) await fn({ origins: ["*://*.twitch.tv/*"] });
-  assert.deepEqual(plain(fake.registered), [["*://*.tiktok.com/*", "*://*.twitch.tv/*"]]);
+  assert.deepEqual(plain(fake.registered), [["*://*.vimeo.com/*"]]);
+  // access to Mastodon granted later → content script registered again
+  fake.origins.add("*://*.mastodon.social/*");
+  for (const fn of fake.onPermission) await fn({ origins: ["*://*.mastodon.social/*"] });
+  assert.deepEqual(plain(fake.registered), [["*://*.vimeo.com/*", "*://*.mastodon.social/*"]]);
   assert.ok(fake.updates.some((u) => u.id === 6));
   // unlocking and block page for custom sites
   const state = await send({ type: "getState" });
   assert.deepEqual(
     plain(state.sites.map((x) => [x.id, x.enabled])),
-    [["youtube", false], ["reddit", true], ["twitter", true], ["instagram", true], ["c-tiktok-com", true], ["c-twitch-tv", true]]
+    [...SB.DEFAULT_IDS.map((id) => [id, id !== "youtube"]), ["c-vimeo-com", true], ["c-mastodon-social", true]]
   );
   // site removed → content script unregistered, access given up
   await saveWith({ customSites: [] });
   assert.deepEqual(plain(fake.registered), []);
-  assert.ok(!fake.origins.has("*://*.tiktok.com/*") && !fake.origins.has("*://*.twitch.tv/*"));
+  assert.ok(!fake.origins.has("*://*.vimeo.com/*") && !fake.origins.has("*://*.mastodon.social/*"));
   assert.ok(fake.origins.has("*://*.youtube.com/*"));
-  assert.ok(!(await blocks("https://vm.tiktok.com/abc")));
+  assert.ok(!(await blocks("https://player.vimeo.com/abc")));
 });
 
 test("Background: free time opens everything and blocks again afterwards", async () => {
@@ -732,7 +778,7 @@ test("Background: free time opens everything and blocks again afterwards", async
 test("Loosening is detected, tightening is not", () => {
   const base = SB.normalizeSettings({
     escalate: true,
-    customSites: [{ name: "TikTok", domains: ["tiktok.com"] }],
+    customSites: [{ name: "Vimeo", domains: ["vimeo.com"] }],
     freeTimes: [{ from: "20:00", to: "22:00", days: [1, 2] }],
   });
   const reasons = (patch) => plain(SB.looseningReasons(base, SB.normalizeSettings({ ...plain(base), ...patch })));
@@ -747,7 +793,7 @@ test("Loosening is detected, tightening is not", () => {
     { escalateSeconds: 20 },
     { peekMotivation: false },
     { settingsHoldSeconds: 45 },
-    { customSites: [...base.customSites, { name: "Twitch", domains: ["twitch.tv"] }] },
+    { customSites: [...base.customSites, { name: "Mastodon", domains: ["mastodon.social"] }] },
     { freeTimes: [] },
     { freeTimes: [{ from: "20:30", to: "21:00", days: [1] }] },
     { freeTimes: [{ from: "20:00", to: "22:00", days: [1, 2], sites: ["youtube"] }] },
@@ -766,7 +812,7 @@ test("Loosening is detected, tightening is not", () => {
     [{ protectSettings: false }, "Schutz der Einstellungen aus"],
     [{ settingsHoldSeconds: 20 }, "kürzere Halte-Runde für Einstellungen"],
     [{ disabledSites: ["reddit"] }, "Reddit nicht mehr gesperrt"],
-    [{ customSites: [] }, "TikTok nicht mehr gesperrt"],
+    [{ customSites: [] }, "Vimeo nicht mehr gesperrt"],
     [{ freeTimes: [{ from: "19:59", to: "22:00", days: [1, 2] }] }, "mehr Freizeit"],
     [{ freeTimes: [{ from: "20:00", to: "22:00", days: [1, 2, 3] }] }, "mehr Freizeit"],
     [{ freeTimes: [...base.freeTimes, { from: "08:00", to: "09:00", days: [0] }] }, "mehr Freizeit"],

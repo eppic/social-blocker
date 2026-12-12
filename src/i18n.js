@@ -115,7 +115,7 @@
       day4: "Thu",
       day5: "Fri",
       day6: "Sat",
-      "err.domainEmpty": "Please enter a domain, for example tiktok.com.",
+      "err.domainEmpty": "Please enter a domain, for example vimeo.com.",
       "err.domainInvalid": "“{item}” is not a valid domain.",
       "err.domainDup": "{domain} is already covered by {other}. One of them is enough.",
       "err.domainOverlap": "{domain} overlaps with {site}.",
@@ -155,14 +155,14 @@
       "protect.locked": "**🔒 Protected.** Tightening works right away, loosening only after a hold round ({n} s).",
       "sites.h": "Blocked sites",
       "sites.hint":
-        "The four default sites can be turned off; your own sites can be added and removed again. Subdomains like `m.` or `www.` are included automatically.",
+        "The default sites can be turned on and off; your own sites can be added and removed again. Subdomains like `m.` or `www.` are included automatically.",
       "sites.add": "Add a site",
       "sites.domain": "Domain",
       "sites.name": "Name",
       "sites.optional": "(optional)",
       "sites.addButton": "Add",
       "sites.addHint":
-        "Separate several domains with commas, for example `tiktok.com, tiktokv.com`. Firefox then asks whether the extension may access the site – without that permission it can't block it.",
+        "Separate several domains with commas, for example `vimeo.com, vimeocdn.com`. Firefox then asks whether the extension may access the site – without that permission it can't block it.",
       "sites.default": "· default",
       "sites.custom": "· custom",
       "sites.remove": "Remove",
@@ -255,7 +255,7 @@
       "info.protect": "Protects you from yourself: anything that makes the block weaker first needs a hold round.",
       "info.settingsHold":
         "How long you have to hold to apply loosening changes. Afterwards the settings stay open for 5 minutes.",
-      "info.domain": "The site's address, e.g. tiktok.com. Subdomains such as m.tiktok.com are blocked as well.",
+      "info.domain": "The site's address, e.g. vimeo.com. Subdomains such as player.vimeo.com are blocked as well.",
       "info.free":
         "Periods in which you may use the sites without holding, e.g. in the evening after work. The timer only shows up in the last 5 minutes. If you lock a site during free time, it stays locked until that free time ends.",
       "info.appliesTo":
@@ -382,7 +382,7 @@
       day4: "Do",
       day5: "Fr",
       day6: "Sa",
-      "err.domainEmpty": "Bitte eine Domain eingeben, zum Beispiel tiktok.com.",
+      "err.domainEmpty": "Bitte eine Domain eingeben, zum Beispiel vimeo.com.",
       "err.domainInvalid": "„{item}“ ist keine gültige Domain.",
       "err.domainDup": "{domain} gehört schon zu {other}. Eine der beiden reicht.",
       "err.domainOverlap": "{domain} überschneidet sich mit {site}.",
@@ -421,14 +421,14 @@
       "protect.locked": "**🔒 Geschützt.** Verschärfen geht sofort, lockern erst nach einer Halte-Runde ({n} s).",
       "sites.h": "Gesperrte Seiten",
       "sites.hint":
-        "Die vier Standardseiten lassen sich ausschalten, eigene Seiten hinzufügen und wieder entfernen. Subdomains wie `m.` oder `www.` zählen automatisch mit.",
+        "Die Standardseiten lassen sich ein- und ausschalten, eigene Seiten hinzufügen und wieder entfernen. Subdomains wie `m.` oder `www.` zählen automatisch mit.",
       "sites.add": "Seite hinzufügen",
       "sites.domain": "Domain",
       "sites.name": "Name",
       "sites.optional": "(optional)",
       "sites.addButton": "Hinzufügen",
       "sites.addHint":
-        "Mehrere Domains mit Komma trennen, zum Beispiel `tiktok.com, tiktokv.com`. Firefox fragt danach, ob die Erweiterung auf die Seite zugreifen darf – ohne diese Erlaubnis kann sie nicht sperren.",
+        "Mehrere Domains mit Komma trennen, zum Beispiel `vimeo.com, vimeocdn.com`. Firefox fragt danach, ob die Erweiterung auf die Seite zugreifen darf – ohne diese Erlaubnis kann sie nicht sperren.",
       "sites.default": "· Standard",
       "sites.custom": "· eigene",
       "sites.remove": "Entfernen",
@@ -521,7 +521,7 @@
       "info.protect": "Schützt dich vor dir selbst: Alles, was die Sperre schwächer macht, braucht erst eine Halte-Runde.",
       "info.settingsHold":
         "So lange musst du halten, um lockernde Änderungen zu übernehmen. Danach bleiben die Einstellungen 5 Minuten offen.",
-      "info.domain": "Die Adresse der Seite, z. B. tiktok.com. Subdomains wie m.tiktok.com werden mitgesperrt.",
+      "info.domain": "Die Adresse der Seite, z. B. vimeo.com. Subdomains wie player.vimeo.com werden mitgesperrt.",
       "info.free":
         "Zeiträume, in denen du ohne Halten auf die Seiten darfst, z. B. abends nach der Arbeit. Der Timer erscheint erst in den letzten 5 Minuten. Sperrst du eine Seite während der Freizeit, bleibt sie bis zum Ende dieser Freizeit gesperrt.",
       "info.appliesTo":

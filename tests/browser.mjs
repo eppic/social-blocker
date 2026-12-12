@@ -95,7 +95,12 @@ try {
     page.evaluate((s) => {
       const el = document.querySelector(s);
       if (!el) return null;
-      const r = el.getBoundingClientRect();
+      let r = el.getBoundingClientRect();
+      // below the fold (long site list)? Only then scroll, so a running hold round doesn't move
+      if (r.top < 0 || r.bottom > innerHeight) {
+        el.scrollIntoView({ block: "center" });
+        r = el.getBoundingClientRect();
+      }
       return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
     }, sel);
   async function waitFor(sel, ms = 6000) {
@@ -251,12 +256,12 @@ try {
     assert.match(await text("#protect-status"), /Entsperrt – noch 4:/);
     assert.equal(await prop("#pending-bar", "hidden"), true);
     let s = (await state()).settings;
-    assert.deepEqual([s.holdSeconds, s.cooldownMinutes, s.disabledSites], [10, 0, ["youtube"]]);
+    assert.deepEqual([s.holdSeconds, s.cooldownMinutes, s.disabledSites], [10, 0, ["linkedin", "youtube"]]);
     // turn YouTube back on (tightening)
     await page.evaluate(() => document.querySelector('#site-list [data-id="youtube"] input').click());
     await sleep(400);
     s = (await state()).settings;
-    assert.deepEqual(s.disabledSites, []);
+    assert.deepEqual(s.disabledSites, ["linkedin"]); // LinkedIn starts turned off
   });
 
   await step("Free time for Reddit only, starting now – editor, 24 h / AM/PM", async () => {
@@ -476,37 +481,37 @@ try {
     await shot("08-abkuehlzeit");
   });
 
-  await step("Add a custom site: tiktok.com gets blocked (open tabs too)", async () => {
+  await step("Add a custom site: vimeo.com gets blocked (open tabs too)", async () => {
     const other = await browser.newPage();
-    await other.goto("http://www.tiktok.com/@x", { timeout: 3000 }).catch(() => {});
+    await other.goto("http://vimeo.com/123", { timeout: 3000 }).catch(() => {});
     await go(`${BASE}options.html`);
     await page.evaluate(() => {
-      document.getElementById("site-domains").value = "https://www.TikTok.com/foryou";
-      document.getElementById("site-name").value = "TikTok";
+      document.getElementById("site-domains").value = "https://www.Vimeo.com/channels";
+      document.getElementById("site-name").value = "Vimeo";
     });
     // permissions.request needs a real click (user gesture), not el.click()
     const submit = await center("#add-site button[type=submit]");
     await page.mouse.click(submit.x, submit.y);
     await sleep(1500);
     const s = (await state()).settings;
-    assert.deepEqual(s.customSites, [{ id: "c-tiktok-com", name: "TikTok", domains: ["tiktok.com"] }]);
+    assert.deepEqual(s.customSites, [{ id: "c-vimeo-com", name: "Vimeo", domains: ["vimeo.com"] }]);
     await sleep(500);
-    assert.ok((await other.evaluate(() => location.href)).startsWith(`${BASE}blocked.html?site=c-tiktok-com`), `open tab: ${(await other.evaluate(() => location.href))}`);
+    assert.ok((await other.evaluate(() => location.href)).startsWith(`${BASE}blocked.html?site=c-vimeo-com`), `open tab: ${(await other.evaluate(() => location.href))}`);
     await other.close();
-    await go("http://vm.tiktok.com/abc");
-    assert.ok((await href()).startsWith(`${BASE}blocked.html?site=c-tiktok-com`), (await href()));
-    assert.match(await text("#question"), /auf TikTok gehen/);
-    await shot("09-tiktok-gesperrt");
+    await go("http://player.vimeo.com/video/1");
+    assert.ok((await href()).startsWith(`${BASE}blocked.html?site=c-vimeo-com`), (await href()));
+    assert.match(await text("#question"), /auf Vimeo gehen/);
+    await shot("09-vimeo-gesperrt");
     // removing loosens → protected
     await go(`${BASE}options.html`);
-    await click('#site-list [data-id="c-tiktok-com"] .danger');
+    await click('#site-list [data-id="c-vimeo-com"] .danger');
     await sleep(500);
-    assert.equal((await text("#pending-text")).split("Sperre: ")[1], "TikTok nicht mehr gesperrt");
+    assert.equal((await text("#pending-text")).split("Sperre: ")[1], "Vimeo nicht mehr gesperrt");
     assert.equal((await page.evaluate(() => browser.runtime.sendMessage({ type: "getState" }))).settings.customSites.length, 1);
     await click("#btn-discard");
     await sleep(300);
     assert.equal(await prop("#pending-bar", "hidden"), true);
-    assert.ok(await page.evaluate(() => Boolean(document.querySelector('#site-list [data-id="c-tiktok-com"]'))));
+    assert.ok(await page.evaluate(() => Boolean(document.querySelector('#site-list [data-id="c-vimeo-com"]'))));
   });
 
   await step("Popup shows limit, break and free time", async () => {

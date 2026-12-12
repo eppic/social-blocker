@@ -3,7 +3,8 @@
 > [!CAUTION]
 > This app is entirely AI-generated.
 
-Firefox extension for desktop and Android that blocks **YouTube, Reddit, Twitter/X, Instagram** and any site you add.
+Firefox extension for desktop and Android that blocks **YouTube, Reddit, Twitter/X, Instagram, Facebook, TikTok, Threads, Bluesky, Pinterest, Tumblr, 9GAG, Twitch
+and Kick** (LinkedIn is included but off by default) and any site you add.
 To get in, you confirm a warning, then hold a box for 50 seconds while clicking random confirmations. After that the
 site is open for 15 minutes.
 
